@@ -54,6 +54,18 @@ class Proclet {
             typename RetT, typename... A0s, typename... A1s>
   RetT run(RetT (T::*md)(A0s...), A1s &&...args)
     requires ValidInvocationTypes<RetT, A0s...>;
+  // Calls @fn / @md without blocking the caller: the request is queued on
+  // the RPC connection and @cb(RetT) (@cb() for void) runs later on that
+  // connection's receive thread, in the runtime's context, so it must be short
+  // and must not block. A proclet that has moved is found again on a helper
+  // thread. For callers that never migrate (a pinned proclet); a callee on
+  // the caller's own node is called synchronously instead.
+  template <typename RetT, typename... S0s, typename Cb, typename... S1s>
+  void run_cb(RetT (*fn)(T &, S0s...), Cb cb, S1s &&...states)
+    requires ValidInvocationTypes<RetT, S0s...>;
+  template <typename RetT, typename... A0s, typename Cb, typename... A1s>
+  void run_cb(RetT (T::*md)(A0s...), Cb cb, A1s &&...args)
+    requires ValidInvocationTypes<RetT, A0s...>;
   void reset();
   std::optional<Future<void>> reset_async();
   WeakProclet<T> get_weak() const;

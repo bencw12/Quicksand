@@ -33,7 +33,7 @@ RCULock::~RCULock() {
 #endif
 }
 
-bool RCULock::flip_and_wait(bool poll, uint64_t deadline_us) {
+bool RCULock::flip_and_wait(bool poll, uint64_t deadline_us, bool nowait) {
   auto flag = load_acquire(&flag_);
   store_release(&flag_, !flag);
   mb();
@@ -54,6 +54,9 @@ retry:
     sum_ver += aligned_cnt.cnt.ver;
   }
   if (sum_val) {
+    if (nowait) {
+      return false;
+    }
     if (poll) {
       if (!prioritized) {
         prioritize_and_wait_rcu_readers(this);
@@ -84,7 +87,7 @@ retry:
   return true;
 }
 
-bool RCULock::writer_sync(bool poll, uint64_t timeout_us) {
+bool RCULock::writer_sync(bool poll, uint64_t timeout_us, bool nowait) {
   auto deadline_us = timeout_us ? Time::microtime() + timeout_us
                                 : std::numeric_limits<uint64_t>::max();
 
@@ -97,10 +100,10 @@ bool RCULock::writer_sync(bool poll, uint64_t timeout_us) {
 
   {
     ScopedLock g(&mutex_);
-    if (!flip_and_wait(poll, deadline_us)) {
+    if (!flip_and_wait(poll, deadline_us, nowait)) {
       return false;
     }
-    if (!flip_and_wait(poll, deadline_us)) {
+    if (!flip_and_wait(poll, deadline_us, nowait)) {
       return false;
     }
   }

@@ -1,16 +1,22 @@
 #include "initializer.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <vector>
 
 namespace social_network {
 
-Initializer::Initializer(nu::Proclet<BackEndService> backend)
-    : backend_(std::move(backend)) {}
+Initializer::Initializer(nu::Proclet<BackEndService> backend, bool compose)
+    : backend_(std::move(backend)), compose_(compose) {}
 
 uint32_t Initializer::init() {
   std::cout << "init graph..." << std::endl;
-  std::ifstream ifs(kFilePath);
+  auto *env = getenv("SN_GRAPH");
+  std::string graph = env ? env : kDefaultGraph;
+  std::string path = "datasets/social-graph/" + graph + "/" + graph + ".mtx";
+  std::cout << "graph " << path << std::endl;
+  std::ifstream ifs(path);
+  BUG_ON(!ifs);
 
   uint32_t num_nodes, num_edges;
   ifs >> num_nodes >> num_nodes >> num_edges;
@@ -61,7 +67,7 @@ uint32_t Initializer::init() {
   std::uniform_int_distribution<uint64_t> dist_u64(
       0, std::numeric_limits<uint64_t>::max());
 
-  if constexpr (kEnableCompose) {
+  if (compose_) {
     for (uint32_t user_id = 1; user_id <= num_nodes; user_id++) {
       auto num_posts = dist_num_posts(gen);
       for (uint32_t pid = 0; pid < num_posts; pid++) {
@@ -102,7 +108,9 @@ uint32_t Initializer::init() {
         if (futures.size() > kConcurrency) {
           futures.clear();
         }
-        std::cout << "compose " << user_id << " " << pid << std::endl;
+      }
+      if (user_id % 50000 == 0) {
+        std::cout << "compose " << user_id << std::endl;
       }
     }
     futures.clear();

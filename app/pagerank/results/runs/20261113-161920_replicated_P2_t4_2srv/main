@@ -1,0 +1,22 @@
+CPU 15| <5> cpu: detected 56 cores, 1 nodes
+CPU 15| <5> time: detected 1999 ticks / us
+[  0.000568] CPU 15| <5> loading configuration from '.conf_1324666'
+kthread 0: tid 1324666
+kthread 1: tid 1324687
+kthread 2: tid 1324689
+kthread 3: tid 1324688
+running with lpid = 1
+V=61578415 E=1468364884 P=2 threads/part=4 servers=2
+load+build 2.27624 s
+iter   0  err 0.925684  time 1.0849 s  [per-part compute avg 0.9634 max 1.0183 wait 0.0648]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   1  err 0.180593  time 1.0633 s  [per-part compute avg 0.9628 max 1.0179 wait 0.0410]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   2  err 0.0693531  time 1.0624 s  [per-part compute avg 0.9629 max 1.0182 wait 0.0414]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   3  err 0.0396503  time 1.0608 s  [per-part compute avg 0.9622 max 1.0179 wait 0.0413]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   4  err 0.0295639  time 1.0621 s  [per-part compute avg 0.9621 max 1.0185 wait 0.0412]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   5  err 0.0230101  time 1.0631 s  [per-part compute avg 0.9603 max 1.0185 wait 0.0444]  remote 246.3 MB  local 0.0 MB  calls 59
+DONE mode=replicated iters=6 total=6.396 s per_iter=1.0661 s sum=0.586575 state=7.35 GB
+  top 813286 0.00020603742
+  top 14224719 0.00017032531
+  top 15131310 0.00014069142
+  top 31567254 0.00013534047
+  top 16409683 0.00012066698

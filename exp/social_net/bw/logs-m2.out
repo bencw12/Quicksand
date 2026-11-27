@@ -1,0 +1,25 @@
+1795099069645585 start mops=2 step_at_s=0 step_mops=0 k=26 be_t=26 mix=65,35,0,0 phases=none:15,spin:15,none:10,scan:15,none:10,copy:15,none:10,set:15,none:10
+1795099122647654 graph_loaded
+1795099122951800 go
+1795099124054572 phase none start
+1795099139057336 phase none end
+1795099139059081 phase spin start
+1795099154103264 phase spin end
+1795099154105195 phase none start
+1795099164107807 phase none end
+1795099164109507 phase scan start
+1795099179154367 phase scan end
+1795099179156128 phase none start
+1795099189158922 phase none end
+1795099189160629 phase copy start
+1795099204204388 phase copy end
+1795099204206175 phase none start
+1795099214208852 phase none end
+1795099214210618 phase set start
+1795099229258914 phase set end
+1795099229260893 phase none start
+1795099239263740 phase none end
+1795099321561446 client_done
+1795099329016652 finished
+client: 1.99979 22 21 30 32 42 111
+/home/bcwh/git/Quicksand/exp/social_net/bw/logs/20261119-143747

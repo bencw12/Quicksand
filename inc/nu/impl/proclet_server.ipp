@@ -18,6 +18,17 @@ namespace nu {
 
 constexpr static bool kDumpProcletInfoOnDestruction = false;
 
+template <typename Cls>
+constexpr uint8_t proclet_kind() {
+  if constexpr (requires { Cls::kIsService; }) {
+    return Cls::kIsService ? 'S' : 'D';
+  } else if constexpr (requires { typename Cls::LogUpdates; }) {
+    return 'M';
+  } else {
+    return 'O';
+  }
+}
+
 template <typename Cls, typename... As>
 void ProcletServer::__construct_proclet(MigrationGuard *callee_guard, Cls *obj,
                                         ArchivePool<>::IASStream *ia_sstream,
@@ -25,6 +36,7 @@ void ProcletServer::__construct_proclet(MigrationGuard *callee_guard, Cls *obj,
   auto *callee_header = callee_guard->header();
   auto &callee_slab = callee_header->slab;
   callee_header->root_obj = callee_slab.yield(sizeof(Cls));
+  callee_header->kind = proclet_kind<Cls>();
 
   {
     ProcletSlabGuard slab_guard(&callee_slab);
@@ -84,6 +96,7 @@ void ProcletServer::construct_proclet_locally(MigrationGuard &&caller_guard,
   callee_header->status() = kPresent;
   auto &callee_slab = callee_header->slab;
   callee_header->root_obj = callee_slab.yield(sizeof(Cls));
+  callee_header->kind = proclet_kind<Cls>();
 
   auto *caller_header = get_runtime()->get_current_proclet_header();
   auto optional_callee_guard = get_runtime()->reattach_and_disable_migration(

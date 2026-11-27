@@ -1,0 +1,2292 @@
+<title>Nu Migration Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a sticky transport bar over two columns, cluster and history on the left, a tabbed side panel on the right. */
+:root {
+  --bg: #f3f5f8; --panel: #ffffff; --sunk: #e9edf2; --ink: #17202b; --muted: #5a6777; --line: #d6dde5;
+  --accent: #0b6e99; --accent-ink: #ffffff;
+  --warn: #b45309; --crit: #c2261d; --ok: #1a7f4b;
+  --app-0: #2f6fd0; --app-1: #d9822b; --app-2: #2a9d8f; --app-3: #a34fc4; --app-4: #c2456b; --app-5: #6b8e23; --app-6: #8a6d3b; --app-7: #5a6b8c;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141a; --panel: #171e26; --sunk: #202a35; --ink: #e3e9f0; --muted: #8f9cad; --line: #2b3643;
+    --accent: #4fb3d9; --accent-ink: #06222e;
+    --warn: #f0a54a; --crit: #ff6b5e; --ok: #4cc38a;
+    --app-0: #6aa5ff; --app-1: #f2a65a; --app-2: #4fd1c1; --app-3: #c98be6; --app-4: #f07a9c; --app-5: #a8c256; --app-6: #d6b77a; --app-7: #9fb0d0;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141a; --panel: #171e26; --sunk: #202a35; --ink: #e3e9f0; --muted: #8f9cad; --line: #2b3643;
+  --accent: #4fb3d9; --accent-ink: #06222e;
+  --warn: #f0a54a; --crit: #ff6b5e; --ok: #4cc38a;
+  --app-0: #6aa5ff; --app-1: #f2a65a; --app-2: #4fd1c1; --app-3: #c98be6; --app-4: #f07a9c; --app-5: #a8c256; --app-6: #d6b77a; --app-7: #9fb0d0;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 var(--sans); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 15px; letter-spacing: 0.01em; }
+h2 { font-size: 13px; }
+h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.num, td.n, input[type="number"] { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+button, select, input, textarea { font: inherit; color: inherit; }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button.link { border: 0; background: none; padding: 0 4px; color: var(--muted); }
+button.link:hover { color: var(--crit); }
+select, input, textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+input[type="number"] { width: 5.5em; }
+input[type="checkbox"] { width: auto; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* transport bar */
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+.bar-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-block: 8px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.clock { display: flex; align-items: baseline; gap: 8px; min-width: 11.5em; }
+#clock { font: 600 20px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.grp { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.grp label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+#jump-ms { width: 4.5em; }
+@media (max-width: 720px) { .bar { position: static; } }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 16px; align-items: start; padding-block: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+@media (max-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.main, .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#about { max-width: 78ch; color: var(--muted); }
+.summary { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.summary b { font: 600 13px var(--mono); }
+
+/* cluster */
+.cluster { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.node { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: pointer; }
+.node.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.node-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.meter { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 6.6em; gap: 6px; align-items: center; }
+.meter .lab { color: var(--muted); font-size: 11px; }
+.meter .val { text-align: right; font: 11px var(--mono); }
+.track { position: relative; display: flex; height: 12px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
+.seg { height: 100%; background: var(--c); min-width: 0; }
+.seg.h { background: repeating-linear-gradient(135deg, var(--c) 0 3px, var(--panel) 3px 5px); }
+.seg.s { opacity: 0.45; }
+.inst.dead { opacity: 0.55; }
+table.outcome { border-collapse: collapse; font-size: 12px; width: 100%; }
+table.outcome th, table.outcome td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.outcome th:first-child, table.outcome td:first-child { text-align: left; }
+table.outcome th { color: var(--muted); font-weight: 500; }
+.mark { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--crit); }
+.inst { border-top: 1px solid var(--line); padding-top: 7px; display: flex; flex-direction: column; gap: 4px; }
+.inst-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--c); }
+.tag { font-size: 10px; letter-spacing: 0.05em; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+.inst-h .num { margin-left: auto; font-size: 12px; }
+.short { color: var(--crit); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 11px; border-radius: 3px; padding: 1px 6px; background: var(--sunk); min-width: 0; overflow-wrap: anywhere; }
+.chip.warn { color: var(--warn); box-shadow: inset 2px 0 0 var(--warn); }
+.chip.crit { color: var(--crit); box-shadow: inset 2px 0 0 var(--crit); }
+.chip.act { color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
+.ctrl { font-size: 11px; color: var(--muted); }
+.dots { display: flex; flex-wrap: wrap; gap: 2px; }
+.dot { width: 7px; height: 7px; background: var(--c); border-radius: 1px; }
+.dot.g1 { border-radius: 50%; }
+.dot.g2 { transform: rotate(45deg) scale(0.82); }
+.dot.out { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+.dot.in { opacity: 0.45; }
+.dot.out, .dot.in { animation: pulse 0.9s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .dot.out, .dot.in { animation: none; } }
+
+/* history */
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.panel-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); margin-left: auto; }
+canvas { display: block; width: 100%; height: 130px; }
+
+/* side panel */
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tabs button { flex: 1; }
+.log { max-height: 62vh; overflow: auto; font-size: 12px; }
+.log table { border-collapse: collapse; width: 100%; }
+.log td { padding: 3px 6px 3px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+.log td.n { white-space: nowrap; color: var(--muted); font-size: 11px; }
+.log td.w { white-space: nowrap; font-size: 11px; }
+.k-user td.m { color: var(--accent); font-weight: 600; }
+.k-warn td.m { color: var(--warn); }
+.k-cpu td.m, .k-mem td.m { color: var(--crit); }
+.form { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.row label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.row select { max-width: 100%; }
+.tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.tl li { display: flex; gap: 8px; align-items: baseline; }
+.tl li.past { color: var(--muted); }
+.tl .num { white-space: nowrap; }
+.scroll-x { overflow-x: auto; }
+table.grid { border-collapse: collapse; font-size: 12px; }
+table.grid th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 6px 2px 0; white-space: nowrap; }
+table.grid td { padding: 2px 6px 2px 0; }
+table.grid input[type="text"] { width: 7.5em; }
+table.grid input[type="number"] { width: 4.8em; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+legend { padding: 0 4px; font-weight: 600; }
+textarea { width: 100%; min-height: 90px; font: 11px var(--mono); }
+.src { font-size: 11px; color: var(--muted); }
+.dirty { color: var(--warn); font-weight: 600; }
+.rounds { max-height: 300px; overflow-y: auto; }
+.rounds table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.rounds th { text-align: left; font-weight: 500; color: var(--muted); padding: 3px 10px 3px 0; white-space: nowrap; position: sticky; top: 0; background: var(--panel); }
+.rounds td { padding: 4px 10px 4px 0; vertical-align: top; border-top: 1px solid var(--line); }
+.rounds td.n { white-space: nowrap; }
+.rounds details summary { cursor: pointer; }
+.rounds .ids { font: 11px var(--mono); color: var(--muted); overflow-wrap: anywhere; max-width: 46ch; }
+.bad { color: var(--warn); }
+#status:empty { display: none; }
+#status.done { color: var(--ok); box-shadow: inset 2px 0 0 var(--ok); }
+#status.stuck { color: var(--warn); box-shadow: inset 2px 0 0 var(--warn); }
+.shapes { margin-left: 0; align-items: center; }
+.shapes span { display: inline-flex; align-items: center; gap: 5px; }
+.shapes .key { --c: var(--muted); }
+.shapes .dot { animation: none; }
+</style>
+<header class="bar">
+  <div class="bar-in">
+    <h1>Nu Migration Simulator</h1>
+    <div class="clock"><span id="clock">0 µs</span><span id="tickno" class="muted num">tick 0</span><span id="status" class="chip"></span></div>
+    <div class="grp" id="transport">
+      <button id="b-reset" title="Back to t = 0">Reset</button>
+      <button id="b-back" title="Undo the last step (replays from t = 0)">Back</button>
+      <button data-step="tick" title="One iokernel poll (→)">+1 tick</button>
+      <button data-step="100">+100 µs</button>
+      <button data-step="1000" title="Shift + →">+1 ms</button>
+      <button data-step="10000">+10 ms</button>
+      <label>jump <input id="jump-ms" type="number" min="0" step="any" value="50"> ms</label>
+      <button id="b-jump">Go</button>
+      <button id="b-next" class="primary" title="Run until something is logged (N)">Next event</button>
+      <button id="b-end" title="Run until nothing is left to react to (E)">Run to end</button>
+      <button id="b-play">Play</button>
+      <select id="play-speed" aria-label="Play speed">
+        <option value="10">1 tick / frame</option>
+        <option value="100" selected>100 µs / frame</option>
+        <option value="1000">1 ms / frame</option>
+        <option value="10000">10 ms / frame</option>
+      </select>
+    </div>
+    <div class="grp">
+      <label>scenario <select id="sel-scn"></select></label>
+      <label>policy <select id="sel-pol"></select></label>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="main">
+    <p id="about"></p>
+    <div id="summary" class="summary"></div>
+    <div id="shapes" class="legend shapes"></div>
+    <div id="cluster" class="cluster"></div>
+    <section class="panel">
+      <div class="panel-h"><h2>Outcome per application</h2></div>
+      <div class="scroll-x" id="outcome"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-h">
+        <h2>Migration decisions</h2>
+        <select id="sel-win" aria-label="Time window">
+          <option value="0">whole run</option>
+          <option value="100000">last 100 ms</option>
+          <option value="20000">last 20 ms</option>
+          <option value="2000">last 2 ms</option>
+        </select>
+        <div id="flows" class="legend"></div>
+      </div>
+      <h3>Each line is one proclet leaving its source (start) and arriving (end); bands are handler runs; "disk" is a checkpoint</h3>
+      <canvas id="ch-lanes"></canvas>
+      <div class="scroll-x rounds" id="rounds"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-h">
+        <h2>History on</h2>
+        <select id="sel-node" aria-label="Node"></select>
+        <div id="legend" class="legend"></div>
+      </div>
+      <h3>Cores granted</h3>
+      <canvas id="ch-cpu"></canvas>
+      <h3>Memory used (dashed line: low watermark)</h3>
+      <canvas id="ch-mem"></canvas>
+    </section>
+  </div>
+
+  <div class="side">
+    <div class="tabs" id="tabs">
+      <button data-tab="events" class="on">Events</button>
+      <button data-tab="inject">Change</button>
+      <button data-tab="setup">Setup</button>
+      <button data-tab="params">Constants</button>
+    </div>
+    <section class="panel" id="tab-events">
+      <div class="log" id="log"></div>
+    </section>
+    <section class="panel" id="tab-inject" hidden>
+      <h3>Change a workload</h3>
+      <div class="form" id="inject"></div>
+      <h3>Timeline</h3>
+      <ul class="tl" id="timeline"></ul>
+    </section>
+    <section class="panel" id="tab-setup" hidden>
+      <div class="row"><button id="b-apply" class="primary">Apply and restart</button><span id="dirty" class="dirty" hidden>unapplied edits</span></div>
+      <div class="form" id="setup"></div>
+      <h3>Scenario JSON</h3>
+      <textarea id="json" spellcheck="false" aria-label="Scenario JSON"></textarea>
+      <div class="row"><button id="b-json-load">Load JSON</button><button id="b-json-copy">Copy JSON</button><span id="json-msg" class="muted"></span></div>
+    </section>
+    <section class="panel" id="tab-params" hidden>
+      <div class="row"><button id="b-apply2" class="primary">Apply and restart</button><span id="dirty2" class="dirty" hidden>unapplied edits</span></div>
+      <div class="form" id="params"></div>
+    </section>
+  </div>
+</div>
+<script>
+/*
+ * Nu/Quicksand migration simulator: the mechanism.
+ *
+ * A fixed-tick model of what sits underneath Nu's migration policy:
+ *   - the IAS iokernel: core allocation, congestion, the pressure FSM
+ *     (caladan/iokernel/ias.c, ias_ps.c) and resource reporting (ias_rp.c);
+ *   - the per-node Nu runtime: CPU-load estimates, the sorted-proclet
+ *     snapshots, and the wire protocol of Migrator::__migrate / load;
+ *   - the controller's per-node bookkeeping (src/ctrl.cpp).
+ * The decisions themselves (which proclets, which destination, when to stop)
+ * live in policies.js and are run as generators: a policy `yield`s a number
+ * of microseconds whenever the real code would block.
+ */
+(function (root) {
+  'use strict';
+  const QS = (root.QS = root.QS || {});
+  const MB = 1 << 20;
+
+  // key, default, unit, section, label, where the number comes from
+  QS.PARAM_DEFS = [
+    ['tickUs', 10, 'µs', 'iokernel', 'Tick / poll interval', 'IAS_POLL_INTERVAL_US'],
+    ['memLowMb', 1024, 'MB', 'iokernel', 'Memory low watermark', 'IAS_PS_MEM_LOW_MB; also the controller\'s kMemLowWaterMarkMBs'],
+    ['cpuThreshUs', 5000, 'µs', 'iokernel', 'Congestion before CPU pressure', 'IAS_PS_CPU_THRESH_US (cfg.ps_thresh_us)'],
+    ['cpuHoldUs', 0, 'µs', 'iokernel', 'CPU pressure hold after congestion', 'cfg.ps_hold_us'],
+    ['psIntervalUs', 500, 'µs', 'iokernel', 'Min gap between handler runs', 'IAS_PS_INTERVAL_US'],
+    ['rpIntervalUs', 250, 'µs', 'iokernel', 'Resource report interval', 'IAS_RP_INTERVAL_US'],
+    ['numHandlers', 3, 'cores', 'iokernel', 'Cores taken by pressure handlers', 'kNumAuxHandlers + 1 = kTransmitProcletNumThreads'],
+    ['psextra', 0, '0/1', 'iokernel', 'psextra: handlers only on spare cores', 'cfg.psextra; a round is deferred if the app cannot take that many more cores'],
+    ['movingMinWin', 20, 'reports', 'Nu', 'Controller moving-min window', 'kMovingMinWinTimeUs / IAS_RP_INTERVAL_US'],
+    ['sortedUpdateUs', 50000, 'µs', 'Nu', 'Sorted-proclet snapshot interval', 'kSortedProcletsUpdateIntervalUs'],
+    ['minProcletsCpu', 32, 'proclets', 'Nu', 'Min proclets picked on CPU pressure', 'kMinNumProcletsOnCPUPressure'],
+    ['utilFixedUs', 25, 'µs', 'Nu', 'Utility: fixed migration cost', 'Utility::kFixedCostUs'],
+    ['utilBwGbps', 100, 'Gbps', 'Nu', 'Utility: assumed bandwidth', 'Utility::kNetBwGbps'],
+    ['cpuDecayUs', 5000, 'µs', 'Nu', 'CPU-load estimate interval', 'CPULoad::kDecayIntervalUs'],
+    ['cpuEwma', 0.1, '', 'Nu', 'CPU-load estimate EWMA weight', 'CPULoad::kEMWAWeight'],
+    ['migGbps', 49, 'Gbps', 'Timing estimates', 'Proclet copy throughput', 'measured from "Transmit proclet" lines: median 49 Gbps (p5 40, p95 52) for ~60 MB proclets in exp/memhigh; small social-net proclets fit about 100 µs per MB'],
+    ['migFixedUs', 100, 'µs', 'Timing estimates', 'Fixed cost per migrated proclet', 'measured as transmit-to-transmit gap minus copy time: median 42 µs on an idle app (exp/memhigh), 145 µs under load (exp/social_net)'],
+    ['ctrlRpcUs', 60, 'µs', 'Timing estimates', 'Controller RPC round trip', 'upper bound: "Detect pressure" to first "Reader wait" is 73 µs median (p95 793) and also covers picking and the first approval'],
+    ['approvalUs', 5, 'µs', 'Timing estimates', 'Destination approval per proclet', 'guess, not separable in the logs: one byte each way on the migration connection'],
+    ['rcuFailProb', 0, '0..1', 'Timing estimates', 'Chance a proclet is skipped (reader wait fails)', 'try_mark_proclet_migrating returning false'],
+    ['oomKill', 1, '0/1', 'Beyond Nu', 'OOM kill when a node runs out of memory', 'not Nu: Linux kills the process with the most resident memory once free memory would go below zero'],
+    ['evictSoft', 2, '0/1/2', 'Beyond Nu', 'Evict soft memory: 0 never, 1 only while a proclet is arriving, 2 on any shortfall', 'LC-first policy only; a design option, not in Nu. Eviction is treated as instant'],
+    ['parkToDisk', 1, '0/1', 'Beyond Nu', 'Checkpoint BE proclets to disk when no node has room', 'LC-first policy only; a design option, not in Nu'],
+    ['diskGbps', 16, 'Gbps', 'Beyond Nu', 'Checkpoint write and read throughput', 'assumption: about 2 GB/s, one NVMe drive'],
+    ['restoreMarginMb', 2048, 'MB', 'Beyond Nu', 'Free memory above the watermark needed to bring a proclet back', 'assumption; must exceed the proclet size or it thrashes'],
+    ['restoreCheckUs', 10000, 'µs', 'Beyond Nu', 'How often parked proclets are reconsidered', 'assumption'],
+    ['histUs', 100, 'µs', 'Simulator', 'Chart sample interval', ''],
+    ['seed', 1, '', 'Simulator', 'Random seed', 'only used by the skip chance above'],
+  ].map(([key, def, unit, section, label, src]) => ({ key, def, unit, section, label, src }));
+
+  QS.defaultParams = () => Object.fromEntries(QS.PARAM_DEFS.map((d) => [d.key, d.def]));
+
+  function mulberry32(a) {
+    return function () {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  QS.fmtT = function (us) {
+    if (us < 1000) return us.toFixed(0) + ' µs';
+    if (us < 1e6) return (us / 1000).toFixed(us % 1000 ? 2 : 0) + ' ms';
+    return (us / 1e6).toFixed(4) + ' s';
+  };
+  QS.fmtMb = function (mb) {
+    return Math.abs(mb) >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(mb % 1 ? 1 : 0) + ' MB';
+  };
+
+  class Sim {
+    constructor(scn, policyId) {
+      const P = (this.P = Object.assign(QS.defaultParams(), scn.params || {}));
+      this.policy = QS.makePolicy(policyId || 'nu', P);
+      this.now = 0;
+      this.tick = 0;
+      this.log = [];
+      this.hist = [];
+      this.migrating = new Set();
+      this.rounds = [];   // every migration round: who moved what, where, and why
+      this.spans = [];    // every pressure-handler run
+      this.idleRuns = 0;  // consecutive handler runs that moved nothing
+      this.stats = { handlerRuns: 0, rounds: 0, migrated: 0, skipped: 0, denied: 0, mbMoved: 0, parked: 0, restored: 0, killed: 0, deadProclets: 0, evictedMb: 0 };
+      this.restoreAt = 0;
+      this.lastChange = 0; // last time the workload or the placement changed
+      this.rand = mulberry32(P.seed);
+      this.proclets = [];
+      this.nodes = scn.nodes.map((n, i) => ({
+        id: i, name: n.name || 'node' + i, cores: n.cores, memMb: n.memMb,
+        insts: [], idle: n.cores, usedMb: 0, freeMb: n.memMb, memLow: false, softMb: 0, evicting: 0,
+      }));
+      this.apps = scn.apps.map((a, i) => {
+        const app = {
+          id: i, name: a.name || 'app' + i, kind: a.kind === 'LC' ? 'LC' : 'BE', nu: a.nu !== false,
+          guaranteed: a.guaranteed || 0, maxCores: a.maxCores || 0,
+          reactCpu: a.reactCpu !== false, reactMem: a.reactMem !== false,
+          groups: (a.groups || []).map((g) => Object.assign({}, g)),
+          insts: new Map(),
+          parked: [], restoring: null, lostLoad: 0,
+          // core-µs of work wanted and done, and µs with any instance short of cores
+          acc: { demand: 0, served: 0, shortUs: 0 },
+          // The controller's view of this logical process (LPInfo in ctrl.hpp).
+          lp: { nodes: [], rr: 0 },
+        };
+        (a.place || []).forEach((pl, ni) => {
+          if (!pl || !pl.on || !this.nodes[ni]) return;
+          const x = this.mkInst(app, this.nodes[ni], pl);
+          if (app.nu) (pl.counts || []).forEach((c, gi) => {
+            for (let k = 0; k < c && app.groups[gi]; k++) this.addProclet(x, gi);
+          });
+        });
+        app.lp.rr = app.lp.nodes.length; // rr_iter starts at end()
+        return app;
+      });
+      this.timeline = (scn.timeline || []).map((e) => Object.assign({}, e)).sort((a, b) => a.t - b.t);
+      this.tlIdx = 0;
+
+      // Warm start: the system has been running, so every runtime has already
+      // reported to the controller and built its sorted-proclet snapshot.
+      this.account();
+      for (const app of this.apps) if (app.nu) for (const st of app.lp.nodes) {
+        this.report(st.inst);
+        this.updateSorted(st.inst);
+      }
+      this.sample();
+    }
+
+    mkInst(app, node, pl) {
+      const x = {
+        app, node, baseCores: pl.baseCores || 0, baseMemMb: pl.baseMemMb || 0,
+        softMb: pl.softMb || 0, dead: false, stalled: false, heldDest: null, round: null,
+        proclets: new Set(), dirty: true, agg: { load: 0, mem: 0, n: 0 }, incomingMb: 0, memMb: 0,
+        demand: 0, want: 0, granted: 0, hc: 0, congested: false, ratio: 1,
+        // struct resource_pressure_info + the iokernel's per-proc pressure state
+        ps: { status: 'NONE', lastUs: -1e18, cpuPressure: false, toReleaseMb: 0, startUs: -1, lastCongUs: -1e18 },
+        rpLastUs: 0, loadAt: 0, sortedAt: 0, sorted: null,
+        gen: null, hTime: 0, activity: '',
+      };
+      x.limit = app.maxCores > 0 ? Math.min(app.maxCores, node.cores) : node.cores;
+      node.insts.push(x);
+      app.insts.set(node.id, x);
+      if (app.nu) {
+        x.lpStatus = { node: node.id, inst: x, isol: false, acquired: false, free: { cores: 0, memMbs: 0 }, series: [] };
+        app.lp.nodes.push(x.lpStatus);
+        x.rt = this.mkRuntime(x);
+      }
+      return x;
+    }
+
+    addProclet(x, gi) {
+      const g = x.app.groups[gi];
+      const p = {
+        id: this.proclets.length, app: x.app, group: gi, node: x.node.id,
+        memMb: g.memMb || 0, load: g.load || 0, meas: g.load || 0,
+        // Resident memory, when it differs from the size Nu reports and copies.
+        rssMb: g.rssMb > 0 ? g.rssMb : g.memMb || 0,
+        state: 'present', migratable: true, dest: -1, t0: 0, t1: 0, hops: 0,
+      };
+      this.proclets.push(p);
+      x.proclets.add(p);
+      return p;
+    }
+
+    logEv(x, kind, msg, t) {
+      // A handler that keeps retrying and moving nothing would repeat the same
+      // lines every 500 µs; say each thing once until something changes.
+      if (x && x.ps) {
+        if (kind === 'mig') x.said = null;
+        else if (kind === 'warn' || kind === 'pick' || kind === 'ps') {
+          if (x.quiet && (kind !== 'warn' || (x.said && x.said.has(msg)))) return;
+          if (kind === 'warn') (x.said = x.said || new Set()).add(msg);
+        }
+      }
+      this.log.push({
+        t: t == null ? this.now : t, kind, msg,
+        node: x && x.node ? x.node.id : -1, app: x ? (x.app ? x.app.id : x.id) : -1,
+      });
+    }
+
+    /* ---------------- user timeline ---------------- */
+
+    describe(e) {
+      const app = this.apps[e.app];
+      if (!app) return 'unknown app';
+      const parts = [];
+      if (e.type === 'base') {
+        if (e.cores != null) parts.push(`cores → ${e.cores}`);
+        if (e.memMb != null) parts.push(`memory → ${QS.fmtMb(e.memMb)}`);
+        const n = this.nodes[e.node];
+        return `${app.name} @ ${n ? n.name : '?'} baseline: ${parts.join(', ')}`;
+      }
+      if (e.load != null) parts.push(`load → ${e.load} cores each`);
+      if (e.memMb != null) parts.push(`size → ${QS.fmtMb(e.memMb)} each`);
+      const g = app.groups[e.group];
+      const where = e.node != null && e.node >= 0 && this.nodes[e.node] ? ` on ${this.nodes[e.node].name}` : '';
+      return `${app.name} ${g ? g.name : '?'} proclets${where}: ${parts.join(', ')}`;
+    }
+
+    applyEvent(e) {
+      const app = this.apps[e.app];
+      if (!app) return;
+      if (e.type === 'base') {
+        const x = app.insts.get(e.node);
+        if (!x || x.dead) return;
+        if (e.cores != null) x.baseCores = e.cores;
+        if (e.memMb != null) x.baseMemMb = e.memMb;
+      } else {
+        for (const p of this.proclets) {
+          if (p.app !== app || p.group !== e.group) continue;
+          if (e.node != null && e.node >= 0 && p.node !== e.node) continue;
+          if (e.load != null) p.load = e.load;
+          if (e.memMb != null) {
+            p.rssMb = p.memMb > 0 ? (p.rssMb * e.memMb) / p.memMb : e.memMb;
+            p.memMb = e.memMb;
+          }
+        }
+        for (const x of app.insts.values()) x.dirty = true;
+        this.recomputeLost(app);
+      }
+      this.lastChange = this.now;
+      this.logEv(app, 'user', this.describe(e), e.t);
+    }
+
+    applyDue() {
+      let n = 0;
+      while (this.tlIdx < this.timeline.length && this.timeline[this.tlIdx].t <= this.now) {
+        this.applyEvent(this.timeline[this.tlIdx++]);
+        n++;
+      }
+      return n;
+    }
+
+    /** Add a change at time e.t (>= now). Applied at once if it is due. */
+    inject(e) {
+      let i = this.timeline.length;
+      while (i > this.tlIdx && this.timeline[i - 1].t > e.t) i--;
+      this.timeline.splice(i, 0, e);
+      if (this.applyDue()) this.account();
+    }
+
+    /* ---------------- iokernel: cores and memory ---------------- */
+
+    account() {
+      for (const node of this.nodes) for (const x of node.insts) x.incomingMb = 0;
+      for (const p of this.migrating) {
+        const dx = p.app.insts.get(p.dest);
+        const f = Math.min(1, Math.max(0, (this.now - p.t0) / Math.max(1e-9, p.t1 - p.t0)));
+        dx.incomingMb += p.rssMb * f;
+      }
+      for (const node of this.nodes) {
+        this.accountMem(node);
+        this.evict(node);
+        // Out of memory: the kernel kills whoever holds the most.
+        for (let k = 0; this.P.oomKill && node.freeMb < 0 && k < node.insts.length; k++) {
+          let v = null;
+          for (const x of node.insts) if (!x.dead && x.memMb > 0 && (!v || x.memMb > v.memMb)) v = x;
+          if (!v) break;
+          this.kill(v);
+          this.accountMem(node);
+        }
+        this.allocCores(node);
+      }
+    }
+
+    accountMem(node) {
+      let used = 0, soft = 0;
+      for (const x of node.insts) {
+        if (x.dirty) {
+          let load = 0, mem = 0;
+          for (const p of x.proclets) {
+            mem += p.rssMb;
+            if (p.state === 'present') load += p.load; // threads are paused while it moves
+          }
+          x.agg = { load, mem, n: x.proclets.size };
+          x.dirty = false;
+        }
+        x.memMb = x.baseMemMb + x.softMb + x.agg.mem + x.incomingMb;
+        used += x.memMb;
+        soft += x.softMb;
+      }
+      node.usedMb = used;
+      node.softMb = soft;
+      node.freeMb = Math.floor(node.memMb - used);
+    }
+
+    /* Drop soft (evictable) memory to stay at the watermark, if the policy allows it. */
+    evict(node) {
+      const mode = this.policy.evictMode ? this.policy.evictMode() : 0;
+      let need = this.P.memLowMb - node.freeMb, did = 0;
+      if (mode && need > 0 && node.softMb > 0) {
+        let arriving = mode === 2;
+        for (const x of node.insts) if (x.incomingMb > 0) arriving = true;
+        if (arriving) {
+          const order = node.insts.filter((x) => x.softMb > 0)
+            .sort((a, b) => (a.app.kind === b.app.kind ? b.softMb - a.softMb : a.app.kind === 'BE' ? -1 : 1));
+          for (const x of order) {
+            const d = Math.min(x.softMb, need);
+            x.softMb -= d;
+            need -= d;
+            did += d;
+            if (need <= 0) break;
+          }
+        }
+      }
+      if (did > 0) {
+        if (!node.evicting) this.logEv({ node, id: -1 }, 'mem', 'evicting soft memory to stay at the watermark');
+        node.evicting += did;
+        node.evictAt = this.lastChange = this.now;
+        this.stats.evictedMb += did;
+        this.accountMem(node);
+      } else if (node.evicting && this.now - node.evictAt >= 1000) {
+        this.logEv({ node, id: -1 }, 'mem', `evicted ${QS.fmtMb(node.evicting)} of soft memory; ${QS.fmtMb(node.softMb)} left`);
+        node.evicting = 0;
+      }
+    }
+
+    recomputeLost(app) {
+      let l = 0;
+      for (const p of this.proclets) if (p.app === app && (p.state === 'parked' || p.state === 'dead' || p.state === 'restoring')) l += p.load;
+      app.lostLoad = l + (app.lostBase || 0);
+    }
+
+    /* The OOM killer takes one app's process on one node, with every proclet in it. */
+    kill(x) {
+      const app = x.app, node = x.node;
+      let n = 0;
+      const die = (p) => {
+        p.state = 'dead';
+        p.node = -1;
+        p.dest = -1;
+        this.migrating.delete(p);
+        n++;
+      };
+      for (const p of Array.from(x.proclets)) die(p);
+      for (const p of Array.from(this.migrating)) {
+        if (p.app !== app || p.dest !== node.id) continue;
+        const sx = app.insts.get(p.node);
+        if (sx) {
+          sx.proclets.delete(p);
+          sx.dirty = true;
+        }
+        if (app.restoring === p) app.restoring = null;
+        die(p);
+      }
+      this.logEv(x, 'oom', `out of memory: ${app.name} killed on ${node.name} (${QS.fmtMb(x.memMb)}, ${n} proclets lost)`);
+      app.lostBase = (app.lostBase || 0) + x.baseCores;
+      x.proclets.clear();
+      x.baseMemMb = x.baseCores = x.softMb = 0;
+      x.dead = x.dirty = true;
+      if (x.gen) {
+        x.gen = null;
+        x.span.t1 = this.now;
+        if (x.round && x.round.t1 == null) x.round.t1 = this.now;
+        if (x.heldDest) x.heldDest.acquired = false;
+      }
+      x.activity = '';
+      Object.assign(x.ps, { status: 'NONE', cpuPressure: false, toReleaseMb: 0, startUs: -1 });
+      if (x.lpStatus) {
+        x.lpStatus.acquired = false;
+        x.lpStatus.isol = true; // the controller no longer offers it
+      }
+      this.lastChange = this.now;
+      this.stats.killed++;
+      this.stats.deadProclets += n;
+      this.recomputeLost(app);
+    }
+
+    /*
+     * ias.c in one shot per tick. Guaranteed cores come first; then LC apps
+     * burst, then BE apps take what is left (BE can't preempt LC; within a
+     * class, bursts are evened out as ias_can_preempt_core does). An app that
+     * wants a core it can't have is congested.
+     *
+     * Pressure handlers run on the app's own kthreads (ias_ps_preempt_core
+     * picks from sd->p->active_threads), so they displace the app's own work
+     * rather than other apps. Only an app holding fewer cores than it has
+     * handlers gets more, and it gets them as if it were LC.
+     */
+    allocCores(node) {
+      const P = this.P;
+      let avail = node.cores;
+      for (const x of node.insts) {
+        x.demand = x.baseCores + x.agg.load;
+        x.hc = x.ps.status === 'HANDLING' ? P.numHandlers : 0;
+        x.want = Math.ceil(x.demand - 1e-9) + x.hc;
+        let lim = x.limit;
+        if (P.psextra && x.app.nu) lim = Math.max(1, lim - P.numHandlers) + x.hc;
+        x.cap = Math.min(x.want, Math.max(lim, x.hc));
+        x.granted = 0;
+      }
+      for (const lc of [true, false]) for (const x of node.insts) {
+        if ((x.app.kind === 'LC') !== lc) continue;
+        const g = Math.min(Math.max(0, Math.min(x.cap, x.app.guaranteed) - x.granted), avail);
+        x.granted += g;
+        avail -= g;
+      }
+      for (const lc of [true, false]) {
+        const c = node.insts.filter((x) => (x.app.kind === 'LC') === lc && x.granted < x.cap);
+        while (avail > 0 && c.length) {
+          let b = 0;
+          for (let i = 1; i < c.length; i++) {
+            if (c[i].granted - c[i].app.guaranteed < c[b].granted - c[b].app.guaranteed) b = i;
+          }
+          c[b].granted++;
+          avail--;
+          if (c[b].granted >= c[b].cap) c.splice(b, 1);
+        }
+      }
+      // ias_add_kthread for handlers the app has no core for, with is_lc forced on.
+      for (const x of node.insts) {
+        while (x.granted < x.hc) {
+          if (avail > 0) avail--;
+          else {
+            let v = null;
+            const spare = (o) => o.granted - Math.max(o.hc, o.app.guaranteed);
+            for (const be of [true, false]) {
+              if (v) break;
+              for (const o of node.insts) {
+                if (o === x || (o.app.kind !== 'LC') !== be || spare(o) <= 0) continue;
+                if (!v || spare(o) > spare(v)) v = o;
+              }
+            }
+            if (!v) break;
+            v.granted--;
+          }
+          x.granted++;
+        }
+      }
+      node.idle = avail;
+      for (const x of node.insts) {
+        x.congested = x.granted < x.want;
+        const work = Math.max(0, x.granted - x.hc);
+        x.ratio = x.demand > 0 ? Math.min(1, work / x.demand) : 1;
+      }
+    }
+
+    /** ResourceReporter::get_free_cores (burning cores are not modelled). */
+    freeCores(x) {
+      let idle = x.node.idle;
+      // Under an LC-first policy, cores that BE apps hold beyond their guarantee are an LC app's for the taking.
+      if (x.app.kind === 'LC' && this.policy.lcPreemptsBe && this.policy.lcPreemptsBe()) {
+        for (const o of x.node.insts) if (o.app.kind !== 'LC') idle += Math.max(0, o.granted - o.hc - o.app.guaranteed);
+      }
+      return Math.max(0, Math.min(idle, x.limit - x.granted));
+    }
+
+    /* ---------------- iokernel: ias_ps_poll ---------------- */
+
+    psPoll(node) {
+      const P = this.P, now = this.now;
+      const free = node.freeMb;
+      const toRelease = free < P.memLowMb ? P.memLowMb - free : 0;
+      if (!!toRelease !== node.memLow) {
+        node.memLow = !!toRelease;
+        this.logEv({ node, id: -1 }, 'mem', toRelease
+          ? `free memory ${QS.fmtMb(free)} is below the ${QS.fmtMb(P.memLowMb)} watermark: ${QS.fmtMb(toRelease)} to release`
+          : `free memory back above the watermark (${QS.fmtMb(free)})`);
+      }
+      for (const x of node.insts) {
+        if (!x.app.nu || x.dead) continue;
+        const pr = x.ps;
+        let has = false;
+        if (!toRelease) x.stalled = false;
+        pr.toReleaseMb = this.policy.memToRelease(x, toRelease);
+        has = pr.toReleaseMb > 0;
+        if (this.policy.reactsToCpu(x.app)) {
+          if (x.congested) {
+            pr.lastCongUs = now;
+            if (pr.startUs < 0) {
+              pr.startUs = now;
+              this.logEv(x, 'cong', `congested: wants ${x.want} cores, has ${x.granted}`);
+            } else if (now - pr.startUs >= P.cpuThreshUs) {
+              if (!pr.cpuPressure) this.logEv(x, 'cpu', `CPU pressure set after ${QS.fmtT(now - pr.startUs)} of congestion`);
+              pr.cpuPressure = true;
+              has = true;
+            }
+          } else if (pr.cpuPressure && now - pr.lastCongUs < P.cpuHoldUs) {
+            has = true;
+          } else {
+            if (pr.cpuPressure) this.logEv(x, 'cpu', 'CPU pressure cleared');
+            else if (pr.startUs >= 0) this.logEv(x, 'cong', 'congestion ended before the threshold');
+            pr.startUs = -1;
+            pr.cpuPressure = false;
+          }
+        }
+        if (!has && pr.status !== 'HANDLING') {
+          x.quiet = false;
+          x.said = null;
+        }
+        if (pr.status === 'HANDLED') pr.status = 'NONE'; // reserved cores are returned
+        if (pr.status === 'NONE' && has && pr.lastUs + P.psIntervalUs < now) this.startHandler(x);
+      }
+    }
+
+    startHandler(x) {
+      const P = this.P;
+      if (P.psextra) {
+        // ias_ps_run_on_reserved: needs numHandlers cores the app could take.
+        let can = x.node.idle;
+        for (const o of x.node.insts) {
+          if (o !== x && o.app.kind !== 'LC') can += Math.max(0, o.granted - o.hc - o.app.guaranteed);
+        }
+        if (can < P.numHandlers) {
+          if (!x.deferred) this.logEv(x, 'ps', 'psextra: handling deferred, no spare cores for the handlers');
+          x.deferred = true;
+          return;
+        }
+      }
+      x.deferred = false;
+      x.ps.lastUs = this.now;
+      x.ps.status = 'HANDLING';
+      x.hTime = this.now;
+      x.activity = 'starting';
+      x.gen = this.policy.mainHandler(x.rt);
+      x.span = { app: x.app.id, node: x.node.id, t0: this.now, t1: null, moved: 0 };
+      this.spans.push(x.span);
+      this.stats.handlerRuns++;
+      const why = [];
+      if (x.ps.cpuPressure) why.push('CPU pressure');
+      if (x.ps.toReleaseMb) why.push(`${QS.fmtMb(x.ps.toReleaseMb)} to release`);
+      this.logEv(x, 'ps', `pressure handler starts on ${P.numHandlers} cores (${why.join(', ')})`);
+    }
+
+    /* ---------------- ias_rp_poll + Controller::report_free_resource ---------------- */
+
+    report(x) {
+      const st = x.lpStatus;
+      const soft = this.policy.evictMode && this.policy.evictMode() ? x.node.softMb : 0;
+      st.series.push({ cores: this.freeCores(x), memMbs: Math.max(0, x.node.freeMb) + soft });
+      if (st.series.length > this.P.movingMinWin) st.series.shift();
+      let c = Infinity, m = Infinity;
+      for (const r of st.series) {
+        c = Math.min(c, r.cores);
+        m = Math.min(m, r.memMbs);
+      }
+      st.free = { cores: c, memMbs: m };
+      x.rpLastUs = this.now;
+    }
+
+    /* ---------------- Nu runtime background threads ---------------- */
+
+    /** PressureHandler::update_sorted_proclets */
+    updateSorted(x) {
+      const P = this.P, us = [];
+      for (const p of x.proclets) {
+        if (p.state !== 'present' || !p.migratable) continue;
+        const bytes = p.memMb * MB;
+        const time = P.utilFixedUs + bytes / (P.utilBwGbps / 8) / 1000;
+        us.push({ proclet: p, cpuUtil: p.meas / time, memUtil: bytes / time });
+      }
+      x.sorted = {
+        cpu: us.slice().sort((a, b) => b.cpuUtil - a.cpuUtil),
+        mem: us.slice().sort((a, b) => b.memUtil - a.memUtil),
+      };
+      x.sortedAt = this.now;
+    }
+
+    updateLoads(x) {
+      const w = this.P.cpuEwma;
+      for (const p of x.proclets) if (p.state === 'present') p.meas += w * (p.load * x.ratio - p.meas);
+      x.loadAt = this.now;
+    }
+
+    /* ---------------- what a policy sees: one runtime on one node ---------------- */
+
+    mkRuntime(x) {
+      const sim = this, P = this.P, pr = x.ps, lp = x.app.lp;
+      return {
+        sim, inst: x, P, node: x.node, app: x.app,
+        now: () => x.hTime,
+        hasCpuPressure: () => pr.cpuPressure,
+        toReleaseMemMbs: () => pr.toReleaseMb,
+        hasMemPressure: () => pr.toReleaseMb > 0,
+        hasPressure: () => pr.cpuPressure || pr.toReleaseMb > 0,
+        /** The stale, utility-ordered snapshot; entries may be erased. */
+        sortedProclets: (kind) => (x.sorted ? x.sorted[kind] : null),
+        allProclets: () => Array.from(x.proclets).filter((p) => p.state === 'present'),
+        /** ProcletManager::get_proclet_info: null once the proclet has left. */
+        procletInfo: (p) => (p.node === x.node.id && p.state === 'present'
+          ? { migratable: p.migratable, memBytes: p.memMb * MB, heapBytes: p.memMb * MB, cpuLoad: p.meas }
+          : null),
+        flushCpuLoad: () => {},
+        // Not visible to real Nu, but handy for alternative policies.
+        freeCores: () => sim.freeCores(x),
+        cpuDeficit: () => Math.max(0, x.want - x.granted),
+        log: (msg, kind) => sim.logEv(x, kind || 'pick', msg, x.hTime),
+        setActivity: (s) => { x.activity = s; },
+
+        *acquireNode() {
+          yield P.ctrlRpcUs;
+          if (x.lpStatus.acquired) return false;
+          x.lpStatus.acquired = true;
+          return true;
+        },
+        *releaseNode() {
+          x.lpStatus.acquired = false;
+          yield P.ctrlRpcUs;
+        },
+        *acquireMigrationDest(hasMemPressure, resource) {
+          yield P.ctrlRpcUs;
+          const d = sim.policy.acquireMigrationDest(lp, x.node.id, hasMemPressure, resource);
+          x.heldDest = d ? d.status : null;
+          return d;
+        },
+        *releaseDest(dest) {
+          dest.status.acquired = false;
+          x.heldDest = null;
+          yield P.ctrlRpcUs;
+        },
+        /** Not in Nu: write proclets to storage instead of sending them to a node. */
+        parkRound: (tasks) => sim.parkRound(x, tasks),
+        migrateRound: (dest, memPressure, tasks) => sim.migrateRound(x, dest, memPressure, tasks),
+      };
+    }
+
+    /*
+     * Migrator::__migrate on the source and Migrator::load on the destination.
+     * Returns how many tasks were consumed (migrated or skipped); fewer than
+     * tasks.length means the destination refused one.
+     */
+    *migrateRound(x, dest, memPressure, tasks) {
+      if (!tasks.length) return 0;
+      const P = this.P, pr = x.ps;
+      const dnode = this.nodes[dest.node], dx = x.app.insts.get(dest.node);
+      const t0 = x.hTime;
+      let localFree = this.freeCores(dx);
+      let i = 0, migrated = 0, skipped = 0, mb = 0, refused = false;
+      const rec = {
+        id: this.rounds.length, app: x.app.id, src: x.node.id, dst: dest.node, t0, t1: null,
+        mem: memPressure, cpu: pr.cpuPressure, toReleaseMb: pr.toReleaseMb,
+        destFree: { cores: dest.free.cores, memMbs: dest.free.memMbs },
+        offered: tasks.length, moves: [], skipped: 0, refused: false,
+      };
+      this.rounds.push(rec);
+      x.round = rec;
+      x.activity = `→ ${dnode.name}: sending ${tasks.length} tasks`;
+      yield P.approvalUs;
+      const evictable = this.policy.evictMode && this.policy.evictMode();
+      for (; i < tasks.length; i++) {
+        const t = tasks[i], p = t.proclet;
+        if (dx.dead) {
+          refused = true;
+          break;
+        }
+        const ok = this.policy.approveLoad({
+          usableMemMbs: dnode.freeMb + (evictable ? dnode.softMb : 0) - P.memLowMb, cpuPressure: dx.ps.cpuPressure, freeCores: localFree,
+        }, memPressure, t);
+        if (ok) localFree -= t.cores;
+        yield P.approvalUs;
+        if (!ok) {
+          refused = true;
+          break;
+        }
+        const has = memPressure ? pr.toReleaseMb > 0 : pr.cpuPressure || pr.toReleaseMb > 0;
+        if (!has || p.node !== x.node.id || p.state !== 'present' || this.rand() < P.rcuFailProb) {
+          skipped++;
+          rec.skipped++;
+          continue;
+        }
+        const dur = P.migFixedUs + (p.memMb * 8388.608) / P.migGbps;
+        p.state = 'migrating';
+        p.dest = dest.node;
+        p.t0 = x.hTime;
+        p.t1 = x.hTime + dur;
+        this.migrating.add(p);
+        x.dirty = true;
+        x.activity = `→ ${dnode.name}: proclet ${i + 1}/${tasks.length} (${QS.fmtMb(p.memMb)}, ${QS.fmtT(dur)})`;
+        yield dur;
+        if (p.state === 'dead') { // the destination was OOM-killed mid-copy
+          refused = true;
+          break;
+        }
+        this.migrating.delete(p);
+        x.proclets.delete(p);
+        dx.proclets.add(p);
+        p.node = dest.node;
+        p.state = 'present';
+        p.dest = -1;
+        p.hops++;
+        x.dirty = dx.dirty = true;
+        migrated++;
+        this.lastChange = this.now;
+        this.stats.migrated++;
+        this.stats.mbMoved += p.memMb;
+        mb += p.memMb;
+        rec.moves.push({ p: p.id, group: p.group, memMb: p.memMb, cores: t.cores, t0: p.t0, t1: p.t1 });
+        x.span.moved++;
+      }
+      yield P.approvalUs;
+      const s = this.stats;
+      s.rounds++;
+      s.skipped += skipped;
+      if (refused) s.denied++;
+      rec.refused = refused;
+      rec.t1 = x.hTime;
+      let msg = `round → ${dnode.name}: migrated ${migrated} of ${tasks.length} (${QS.fmtMb(mb)}) in ${QS.fmtT(x.hTime - t0)}`;
+      if (skipped) msg += `, skipped ${skipped} (pressure gone)`;
+      if (refused) msg += `, ${dnode.name} refused the next one`;
+      this.logEv(x, refused ? 'warn' : 'mig', msg, x.hTime);
+      return i;
+    }
+
+    /* Not in Nu: checkpoint proclets to storage. They stop running until restored. */
+    *parkRound(x, tasks) {
+      const P = this.P, pr = x.ps, app = x.app;
+      const rec = {
+        id: this.rounds.length, app: app.id, src: x.node.id, dst: -1, t0: x.hTime, t1: null,
+        mem: true, cpu: false, toReleaseMb: pr.toReleaseMb, destFree: null,
+        offered: tasks.length, moves: [], skipped: 0, refused: false,
+      };
+      this.rounds.push(rec);
+      x.round = rec;
+      let i = 0, mb = 0;
+      for (; i < tasks.length; i++) {
+        const p = tasks[i].proclet;
+        if (pr.toReleaseMb <= 0) break;
+        if (p.node !== x.node.id || p.state !== 'present') {
+          rec.skipped++;
+          continue;
+        }
+        const dur = P.migFixedUs + (p.rssMb * 8388.608) / P.diskGbps;
+        p.state = 'parking';
+        p.t0 = x.hTime;
+        p.t1 = x.hTime + dur;
+        x.dirty = true;
+        x.activity = `→ disk: proclet ${i + 1}/${tasks.length} (${QS.fmtMb(p.rssMb)}, ${QS.fmtT(dur)})`;
+        yield dur;
+        x.proclets.delete(p);
+        p.state = 'parked';
+        p.node = -1;
+        app.parked.push(p);
+        x.dirty = true;
+        mb += p.rssMb;
+        rec.moves.push({ p: p.id, group: p.group, memMb: p.rssMb, cores: tasks[i].cores, t0: p.t0, t1: p.t1 });
+        x.span.moved++;
+        this.lastChange = this.now;
+        this.stats.parked++;
+        this.recomputeLost(app);
+      }
+      rec.t1 = x.hTime;
+      this.logEv(x, 'warn', `no node had room: checkpointed ${rec.moves.length} proclets (${QS.fmtMb(mb)}) to disk in ${QS.fmtT(x.hTime - rec.t0)}`, x.hTime);
+      return i;
+    }
+
+    /* Where a parked proclet of this app could come back to, or null. */
+    restoreTarget(app) {
+      if (!app.parked.length || app.restoring) return null;
+      const p = app.parked[app.parked.length - 1];
+      let best = null;
+      for (const x of app.insts.values()) {
+        if (x.dead || x.ps.toReleaseMb > 0 || x.node.memLow) continue;
+        if (x.node.freeMb - this.P.memLowMb - this.P.restoreMarginMb < p.rssMb) continue;
+        if (!best || x.node.freeMb > best.node.freeMb) best = x;
+      }
+      return best;
+    }
+
+    restorePoll() {
+      const P = this.P;
+      for (const app of this.apps) {
+        const p = app.restoring;
+        if (p && this.now >= p.t1) {
+          const dx = app.insts.get(p.dest);
+          this.migrating.delete(p);
+          dx.proclets.add(p);
+          p.node = p.dest;
+          p.dest = -1;
+          p.state = 'present';
+          dx.dirty = true;
+          app.restoring = null;
+          this.lastChange = this.now;
+          this.stats.restored++;
+          this.recomputeLost(app);
+          this.rounds.push({
+            id: this.rounds.length, app: app.id, src: -1, dst: p.node, t0: p.t0, t1: p.t1, mem: false, cpu: false, toReleaseMb: 0,
+            destFree: null, offered: 1, moves: [{ p: p.id, group: p.group, memMb: p.rssMb, cores: p.load, t0: p.t0, t1: p.t1 }], skipped: 0, refused: false,
+          });
+          this.logEv(dx, 'mig', `restored proclet #${p.id} (${QS.fmtMb(p.rssMb)}) from disk; ${app.parked.length} still parked`);
+        }
+      }
+      if (this.now < this.restoreAt) return;
+      this.restoreAt = this.now + P.restoreCheckUs;
+      for (const app of this.apps) {
+        const dx = this.restoreTarget(app);
+        if (!dx) continue;
+        const p = app.parked.pop();
+        p.state = 'restoring';
+        p.dest = dx.node.id;
+        p.t0 = this.now;
+        p.t1 = this.now + P.migFixedUs + (p.rssMb * 8388.608) / P.diskGbps;
+        app.restoring = p;
+        this.migrating.add(p);
+      }
+    }
+
+    /* ---------------- the clock ---------------- */
+
+    sample() {
+      this.hist.push({
+        t: this.now,
+        n: this.nodes.map((node) => ({
+          g: node.insts.map((x) => x.granted), d: node.insts.map((x) => x.want), m: node.insts.map((x) => x.memMb),
+        })),
+      });
+    }
+
+    step() {
+      const P = this.P;
+      this.applyDue();
+      this.now += P.tickUs;
+      this.tick++;
+      const now = this.now;
+      this.account();
+      for (const app of this.apps) {
+        let short = app.lostLoad > 0;
+        for (const x of app.insts.values()) {
+          app.acc.demand += x.demand * P.tickUs;
+          app.acc.served += x.demand * x.ratio * P.tickUs;
+          if (x.ratio < 1 - 1e-9) short = true;
+        }
+        app.acc.demand += app.lostLoad * P.tickUs;
+        if (short) app.acc.shortUs += P.tickUs;
+      }
+      this.restorePoll();
+      for (const node of this.nodes) this.psPoll(node);
+      for (const node of this.nodes) for (const x of node.insts) {
+        if (!x.app.nu || x.dead) continue;
+        if (x.rpLastUs + P.rpIntervalUs < now) this.report(x);
+        if (now - x.loadAt >= P.cpuDecayUs) this.updateLoads(x);
+        if (now - x.sortedAt >= P.sortedUpdateUs) this.updateSorted(x);
+      }
+      for (const node of this.nodes) for (const x of node.insts) {
+        let guard = 0;
+        while (x.gen && x.hTime <= now) {
+          const r = x.gen.next();
+          if (r.done) {
+            x.gen = null;
+            x.span.t1 = x.hTime;
+            this.idleRuns = x.span.moved ? 0 : this.idleRuns + 1;
+            x.stalled = !x.span.moved;
+            if (x.stalled && !x.quiet) {
+              this.logEv(x, 'ps', `pressure handled after ${QS.fmtT(x.hTime - x.ps.lastUs)} with nothing moved; retries every ${QS.fmtT(P.psIntervalUs)} are not logged until one moves something`, x.hTime);
+              x.quiet = true;
+            } else if (!x.stalled) x.quiet = false;
+            x.ps.status = 'HANDLED';
+            x.activity = '';
+            if (!x.stalled) this.logEv(x, 'ps', `pressure handled after ${QS.fmtT(x.hTime - x.ps.lastUs)}`, x.hTime);
+            break;
+          }
+          x.hTime += Math.max(0, r.value || 0);
+          if (++guard > 100000) throw new Error('policy handler is spinning without yielding time');
+        }
+      }
+      if (now - this.hist[this.hist.length - 1].t >= P.histUs) this.sample();
+    }
+
+    /*
+     * Is there anything left to watch? Returns null while the run is live,
+     * 'quiet' once no change is scheduled and no app is congested, under
+     * pressure, or migrating, and 'stuck' when pressure remains but the last
+     * three handler runs moved nothing (so it will repeat forever).
+     */
+    settled() {
+      if (this.tlIdx < this.timeline.length || this.migrating.size) return null;
+      let busy = false;
+      for (const node of this.nodes) for (const x of node.insts) {
+        if (!x.app.nu || x.dead) continue;
+        const pr = x.ps;
+        if (x.gen || pr.status !== 'NONE' || pr.cpuPressure || pr.toReleaseMb > 0 || pr.startUs >= 0) busy = true;
+        if (x.gen && x.round && x.round.t1 == null) return null;         // a copy is in progress
+        if (pr.startUs >= 0 && !pr.cpuPressure) return null;             // congestion still being timed
+      }
+      for (const app of this.apps) if (this.restoreTarget(app)) return null;
+      if (!busy) return 'quiet';
+      const P = this.P;
+      if (this.now - this.lastChange < 2 * P.cpuThreshUs + P.cpuHoldUs + 4 * P.psIntervalUs) return null;
+      return this.idleRuns >= 3 ? 'stuck' : null;
+    }
+
+    /**
+     * Advance by `us`; with untilEvent, stop as soon as something is logged;
+     * with untilSettled, stop once settled() says so.
+     */
+    run(us, untilEvent, untilSettled) {
+      const end = this.now + us - 1e-6, n0 = this.log.length;
+      while (this.now < end) {
+        this.step();
+        if (untilEvent && this.log.length > n0) break;
+        if (untilSettled && this.settled()) break;
+      }
+      this.account();
+      const h = this.hist[this.hist.length - 1];
+      if (h.t < this.now) this.sample();
+    }
+  }
+
+  QS.Sim = Sim;
+  QS.MB = MB;
+  if (typeof module !== 'undefined') module.exports = QS;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+/*
+ * Migration policies.
+ *
+ * NuPolicy mirrors the code in this repo line for line where it can:
+ *   mainHandler            PressureHandler::__main_handler   src/pressure_handler.cpp
+ *   pickTasks              PressureHandler::pick_tasks       src/pressure_handler.cpp
+ *   migrate                Migrator::migrate                 src/migrator.cpp
+ *   acquireMigrationDest   Controller::acquire_migration_dest  src/ctrl.cpp
+ *   approveLoad            the approval test in Migrator::load  src/migrator.cpp
+ *
+ * To add a policy: subclass NuPolicy (or write a class with the same five
+ * methods), override what differs, and call QS.registerPolicy. mainHandler
+ * and migrate are generators; `yield n` blocks the handler for n µs and
+ * `yield* rt.something()` runs a mechanism step that takes time. `rt` is the
+ * runtime of one app on one node, see mkRuntime in engine.js.
+ */
+(function (root) {
+  'use strict';
+  const QS = (root.QS = root.QS || {});
+  const MB = 1 << 20;
+
+  class NuPolicy {
+    constructor(P) {
+      this.P = P;
+    }
+
+    /* Mechanism hooks the engine asks about; the defaults are what Nu and the iokernel do. */
+    /** Does congestion of this app raise CPU pressure? */
+    reactsToCpu(app) {
+      return app.reactCpu;
+    }
+    /** How much of the node's memory shortfall this app instance is told to release. */
+    memToRelease(x, toReleaseMb) {
+      return x.app.reactMem ? toReleaseMb : 0;
+    }
+    /** 0: soft memory is never evicted. */
+    evictMode() {
+      return 0;
+    }
+    /** Do cores that BE apps hold count as free for an LC app's migrations? */
+    lcPreemptsBe() {
+      return false;
+    }
+
+    *mainHandler(rt) {
+      const P = this.P;
+      // A node that is currently someone's migration destination can't start.
+      if (!(yield* rt.acquireNode())) {
+        rt.log('controller refused acquire_node (this node is a migration destination)', 'warn');
+        return;
+      }
+      while (rt.hasPressure()) {
+        const minNumProclets = rt.hasCpuPressure() ? P.minProcletsCpu : 0;
+        const minMemMbs = rt.toReleaseMemMbs();
+        const picked = this.pickTasks(rt, minNumProclets, minMemMbs);
+        if (!picked.length) {
+          rt.log('no migratable proclets left to pick', 'warn');
+          break;
+        }
+        const mem = picked.reduce((s, t) => s + t.resource.memMbs, 0);
+        rt.log(`picked ${picked.length} proclets, ${QS.fmtMb(mem)} (asked for ≥ ${minNumProclets} proclets, ≥ ${minMemMbs} MB)`);
+        const numMigrated = yield* this.migrate(rt, picked);
+        if (numMigrated !== picked.length) break;
+      }
+      yield* rt.releaseNode();
+    }
+
+    pickTasks(rt, minNumProclets, minMemMbs) {
+      let done = false;
+      let totalMemMbs = 0; // uint32_t in the real code
+      const picked = [];
+      const dedupper = new Set();
+
+      const pickFn = (p) => {
+        const info = rt.procletInfo(p);
+        if (info) {
+          if (info.migratable && !dedupper.has(p)) {
+            const memMbs = info.memBytes / MB;
+            let cpuLoad = info.cpuLoad;
+            // Under CPU congestion a proclet's load is very likely
+            // underestimated, so assume it is at least one core.
+            if (minNumProclets) cpuLoad = Math.max(cpuLoad, 1.0);
+            picked.push({
+              proclet: p, size: info.heapBytes, cores: cpuLoad,
+              resource: { cores: cpuLoad, memMbs },
+            });
+            dedupper.add(p);
+            // uint32_t += float truncates: proclets under 1 MB never add up.
+            totalMemMbs = Math.trunc(totalMemMbs + memMbs);
+            done = totalMemMbs >= minMemMbs && picked.length >= minNumProclets;
+          }
+        }
+        return !!info;
+      };
+
+      const traverse = (sorted) => {
+        if (!sorted) return;
+        let i = 0;
+        while (i < sorted.length && !done) {
+          if (pickFn(sorted[i].proclet)) i++;
+          else sorted.splice(i, 1);
+        }
+      };
+
+      // Memory pressure wins the ordering when both are present.
+      traverse(rt.sortedProclets(minMemMbs ? 'mem' : 'cpu'));
+
+      if (!done) {
+        rt.flushCpuLoad();
+        for (const p of rt.allProclets()) {
+          if (done) break;
+          pickFn(p);
+        }
+      }
+      return picked;
+    }
+
+    *migrate(rt, tasks) {
+      const congestedDests = new Set();
+      let it = 0;
+      while (it < tasks.length && rt.hasPressure()) {
+        const hasMemPressure = rt.hasMemPressure();
+        const dest = yield* rt.acquireMigrationDest(hasMemPressure, tasks[it].resource);
+        if (!dest) {
+          rt.log('controller found no destination with enough free resource', 'warn');
+          break;
+        }
+        if (congestedDests.has(dest.node)) {
+          yield* rt.releaseDest(dest);
+          break;
+        }
+        const round = [];
+        const cur = { cores: 0, memMbs: 0 };
+        for (let k = it; k < tasks.length; k++) {
+          cur.cores += tasks[k].resource.cores;
+          cur.memMbs += tasks[k].resource.memMbs;
+          let tooMuch = cur.memMbs > dest.free.memMbs;
+          if (!hasMemPressure) tooMuch = tooMuch || cur.cores > dest.free.cores;
+          if (tooMuch) break;
+          round.push(tasks[k]);
+        }
+        const delta = yield* rt.migrateRound(dest, hasMemPressure, round);
+        if (delta < round.length) congestedDests.add(dest.node);
+        yield* rt.releaseDest(dest);
+        it += delta;
+      }
+      return it;
+    }
+
+    /*
+     * Runs on the controller. lp.nodes is ordered by node id (std::map by
+     * IP), lp.rr is the round-robin cursor with lp.nodes.length as end().
+     * Returns null or { node, status, free } with the node marked acquired.
+     */
+    acquireMigrationDest(lp, requestor, hasMemPressure, resource) {
+      const P = this.P, nodes = lp.nodes, end = nodes.length;
+      const initial = lp.rr;
+      const search = (filter) => {
+        do {
+          if (lp.rr === end) lp.rr = 0;
+          const n = nodes[lp.rr];
+          if (n.node !== requestor && !n.isol && !n.acquired && filter(n)) return true;
+        } while (++lp.rr !== initial);
+        return false;
+      };
+      const enoughCpu = (n) => n.free.cores >= resource.cores + 1;
+      const enoughMem = (n) => n.free.memMbs >= resource.memMbs + P.memLowMb;
+
+      // Round 1: any candidate with enough of both.
+      let found = search((n) => enoughCpu(n) && enoughMem(n));
+      // Round 2: under memory pressure, enough memory will do.
+      if (!found && hasMemPressure) found = search(enoughMem);
+      if (!found) return null;
+
+      const st = nodes[lp.rr];
+      st.acquired = true;
+      lp.rr++;
+      return { node: st.node, status: st, free: { cores: st.free.cores, memMbs: st.free.memMbs } };
+    }
+
+    /** The destination's say on one task; `local` is its view of itself. */
+    approveLoad(local, remoteMemPressure, task) {
+      const localMemPressure = local.usableMemMbs < Math.floor(task.size / MB);
+      const localCpuPressure = local.cpuPressure || local.freeCores <= task.cores;
+      return remoteMemPressure ? !localMemPressure : !localMemPressure && !localCpuPressure;
+    }
+  }
+  NuPolicy.label = 'Nu (as implemented)';
+  NuPolicy.blurb = 'Utility-ordered picking, at least 32 proclets on CPU pressure, round-robin destinations.';
+
+  /* Same picking, but the controller sends work to the emptiest node. */
+  class MostFreeDest extends NuPolicy {
+    acquireMigrationDest(lp, requestor, hasMemPressure, resource) {
+      const P = this.P;
+      const key = (n) => (hasMemPressure ? n.free.memMbs : n.free.cores);
+      let best = null;
+      for (const n of lp.nodes) {
+        if (n.node === requestor || n.isol || n.acquired) continue;
+        if (n.free.memMbs < resource.memMbs + P.memLowMb) continue;
+        if (!hasMemPressure && n.free.cores < resource.cores + 1) continue;
+        if (!best || key(n) > key(best)) best = n;
+      }
+      if (!best) return null;
+      best.acquired = true;
+      return { node: best.node, status: best, free: { cores: best.free.cores, memMbs: best.free.memMbs } };
+    }
+  }
+  MostFreeDest.label = 'Nu picking, most-free destination';
+  MostFreeDest.blurb = 'Example variant: the controller picks the node with the most free cores (or memory) instead of round-robin.';
+
+  /*
+   * Picks only as much measured load as the node is short of, with no
+   * 32-proclet floor and no "assume one core each".
+   */
+  class DeficitPick extends NuPolicy {
+    pickTasks(rt, minNumProclets, minMemMbs) {
+      if (minMemMbs) return super.pickTasks(rt, 0, minMemMbs);
+      const need = rt.cpuDeficit();
+      const picked = [];
+      let got = 0;
+      const sorted = rt.sortedProclets('cpu') || [];
+      for (const u of sorted) {
+        if (got >= need) break;
+        const info = rt.procletInfo(u.proclet);
+        if (!info || !info.migratable || info.cpuLoad <= 0) continue;
+        picked.push({
+          proclet: u.proclet, size: info.heapBytes, cores: info.cpuLoad,
+          resource: { cores: info.cpuLoad, memMbs: info.memBytes / MB },
+        });
+        got += info.cpuLoad;
+      }
+      return picked;
+    }
+  }
+  DeficitPick.label = 'Deficit-sized picking';
+  DeficitPick.blurb = 'Example variant: on CPU pressure, pick just enough measured load to cover the cores the app is short of.';
+
+  /*
+   * Nu's picking and destinations, with latency-critical apps put first:
+   *   - a BE app short of cores is just slower; only a starved LC app raises
+   *     CPU pressure, and then it is the LC app's proclets that move;
+   *   - cores BE apps hold beyond their guarantee count as free when an LC
+   *     proclet looks for a destination;
+   *   - on a memory shortfall the BE apps on the node release first; an LC
+   *     app is only asked once no BE app there can still make progress;
+   *   - a destination may evict soft memory to take a proclet (evictSoft);
+   *   - a BE app that finds no destination checkpoints proclets to disk
+   *     (parkToDisk); they come back when a node has room again.
+   */
+  class LcFirst extends NuPolicy {
+    reactsToCpu(app) {
+      return app.kind === 'LC' && app.reactCpu;
+    }
+    memToRelease(x, toReleaseMb) {
+      if (!x.app.reactMem || !toReleaseMb) return 0;
+      if (x.app.kind !== 'LC') return toReleaseMb;
+      for (const o of x.node.insts) {
+        if (o.app.nu && o.app.kind !== 'LC' && o.app.reactMem && !o.dead && !o.stalled && o.proclets.size) return 0;
+      }
+      return toReleaseMb;
+    }
+    evictMode() {
+      return this.P.evictSoft;
+    }
+    lcPreemptsBe() {
+      return true;
+    }
+    *migrate(rt, tasks) {
+      let it = yield* super.migrate(rt, tasks);
+      if (it < tasks.length && this.P.parkToDisk && rt.app.kind !== 'LC' && rt.hasMemPressure()) {
+        it += yield* rt.parkRound(tasks.slice(it));
+      }
+      return it;
+    }
+  }
+  LcFirst.label = 'LC first (BE yields cores, moves first on memory)';
+  LcFirst.blurb = 'Nu\'s picking, but BE apps never react to CPU pressure, LC proclets move only when LC apps are starved, BE moves first on a memory shortfall, destinations may evict soft memory, and BE proclets are checkpointed to disk when no node has room.';
+
+  class NoMigration extends NuPolicy {
+    *mainHandler(rt) {
+      yield rt.P.ctrlRpcUs;
+    }
+  }
+  NoMigration.label = 'No migration (baseline)';
+  NoMigration.blurb = 'Handlers run and return at once; shows what the pressure looks like if nothing moves.';
+
+  QS.policies = {};
+  QS.registerPolicy = (id, cls) => { QS.policies[id] = cls; };
+  QS.makePolicy = (id, P) => new (QS.policies[id] || NuPolicy)(P);
+  QS.NuPolicy = NuPolicy;
+  QS.registerPolicy('nu', NuPolicy);
+  QS.registerPolicy('lc-first', LcFirst);
+  QS.registerPolicy('most-free', MostFreeDest);
+  QS.registerPolicy('deficit', DeficitPick);
+  QS.registerPolicy('none', NoMigration);
+
+  if (typeof module !== 'undefined') module.exports = QS;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+/*
+ * Scenario format (plain JSON, what the Setup tab edits and exports):
+ *   nodes:    [{ name, cores, memMb }]
+ *   apps:     [{ name, kind: 'LC'|'BE', nu, guaranteed, maxCores (0 = all),
+ *                reactCpu, reactMem,
+ *                groups: [{ name, memMb, load, rssMb? }]  per-proclet size and CPU load (cores);
+ *                        memMb is what Nu reports and copies, rssMb (default = memMb) is
+ *                        what the proclet really holds resident on its node
+ *                place:  [{ on, baseCores, baseMemMb, softMb, counts: [per group] }]  one per node;
+ *                        softMb is evictable memory (a cache) on top of the baseline }]
+ *   timeline: [{ t (µs), type: 'base', app, node, cores?, memMb? }
+ *              { t, type: 'group', app, group, node? (-1 = all), load?, memMb? }]
+ *   params:   overrides for QS.PARAM_DEFS
+ * An app with nu=false is a plain Caladan app: only its baseline counts.
+ */
+(function (root) {
+  'use strict';
+  const QS = (root.QS = root.QS || {});
+  const GB = 1024;
+
+  QS.normalize = function (s) {
+    s.nodes = s.nodes || [];
+    s.apps = s.apps || [];
+    s.timeline = s.timeline || [];
+    s.params = s.params || {};
+    s.nodes.forEach((n, i) => {
+      n.name = n.name || 'node' + i;
+      n.cores = +n.cores || 1;
+      n.memMb = +n.memMb || 1024;
+    });
+    s.apps.forEach((a, i) => {
+      a.name = a.name || 'app' + i;
+      a.kind = a.kind === 'LC' ? 'LC' : 'BE';
+      a.nu = a.nu !== false;
+      a.guaranteed = +a.guaranteed || 0;
+      a.maxCores = +a.maxCores || 0;
+      a.reactCpu = a.reactCpu !== false;
+      a.reactMem = a.reactMem !== false;
+      a.groups = a.groups || [];
+      a.groups.forEach((g) => { g.rssMb = +g.rssMb > 0 ? +g.rssMb : 0; });
+      a.place = a.place || [];
+      a.place.length = s.nodes.length;
+      for (let n = 0; n < s.nodes.length; n++) {
+        const pl = (a.place[n] = a.place[n] || { on: false });
+        pl.on = !!pl.on;
+        pl.baseCores = +pl.baseCores || 0;
+        pl.baseMemMb = +pl.baseMemMb || 0;
+        pl.softMb = +pl.softMb || 0;
+        pl.counts = pl.counts || [];
+        pl.counts.length = a.groups.length;
+        for (let g = 0; g < a.groups.length; g++) pl.counts[g] = +pl.counts[g] || 0;
+      }
+    });
+    return s;
+  };
+
+  const on = (baseCores, baseMemMb, counts, softMb) => ({ on: true, baseCores, baseMemMb, counts: counts || [], softMb: softMb || 0 });
+  const LC_NAMES = ['kv-a', 'kv-b', 'vec-a', 'vec-b', 'cache'];
+
+  QS.PRESETS = [
+    {
+      id: 'cpu',
+      name: 'LC burst takes cores from a BE app',
+      about: 'memcached on node0 jumps from 4 to 10 cores at 1 ms. The batch app is squeezed from 12 cores to 6, stays congested for 5 ms, then Nu starts migrating compute proclets.',
+      nodes: [0, 1, 2].map((i) => ({ name: 'node' + i, cores: 16, memMb: 64 * GB })),
+      apps: [
+        { name: 'memcached', kind: 'LC', nu: false, guaranteed: 4, groups: [], place: [on(4, 8 * GB)] },
+        {
+          name: 'batch', kind: 'BE', nu: true,
+          groups: [{ name: 'compute', memMb: 8, load: 0.25 }, { name: 'shard', memMb: 256, load: 0.02 }],
+          place: [on(0, 512, [44, 20]), on(0, 512, [8, 4]), on(0, 512, [0, 0])],
+        },
+      ],
+      timeline: [{ t: 1000, type: 'base', app: 0, node: 0, cores: 10 }],
+    },
+    {
+      id: 'mem',
+      name: 'LC memory growth squeezes a BE store',
+      about: 'memcached on node0 grows by 2 GB at 1 ms, which leaves no free memory. Nu has to release 1 GB to get back to the watermark, and each 512 MB shard takes about 88 ms to copy at 49 Gbps.',
+      nodes: [0, 1, 2].map((i) => ({ name: 'node' + i, cores: 16, memMb: 32 * GB })),
+      apps: [
+        { name: 'memcached', kind: 'LC', nu: false, guaranteed: 4, groups: [], place: [on(4, 6 * GB)] },
+        {
+          name: 'kv-store', kind: 'BE', nu: true,
+          groups: [{ name: 'shard', memMb: 512, load: 0.05 }],
+          place: [on(0, 0, [48]), on(0, 0, [8]), on(0, 0, [8])],
+        },
+      ],
+      timeline: [{ t: 1000, type: 'base', app: 0, node: 0, memMb: 8 * GB }],
+    },
+    {
+      id: 'uneven',
+      name: 'Uneven destinations',
+      about: 'Same CPU burst, but node1 is nearly full with another LC app. Round-robin tries it first, node1 refuses after a couple of proclets, and the rest go to node2 and node3.',
+      nodes: [0, 1, 2, 3].map((i) => ({ name: 'node' + i, cores: 16, memMb: 64 * GB })),
+      apps: [
+        { name: 'frontend', kind: 'LC', nu: false, guaranteed: 4, groups: [], place: [on(4, 4 * GB)] },
+        { name: 'search', kind: 'LC', nu: false, guaranteed: 4, groups: [], place: [null, on(13, 16 * GB)] },
+        {
+          name: 'batch', kind: 'BE', nu: true,
+          groups: [{ name: 'compute', memMb: 16, load: 0.25 }],
+          place: [on(0, 512, [48]), on(0, 512, [0]), on(0, 512, [4]), on(0, 512, [4])],
+        },
+      ],
+      timeline: [{ t: 1000, type: 'base', app: 0, node: 0, cores: 12 }],
+    },
+    {
+      /*
+       * From exp/memhigh/logs/mfill-20261124-105400 (pagerank grid on sr04, hog
+       * as the LC, destination on sr02), run with NU_PROCLET_DUMP. Measured:
+       * the size of all 392 proclets as Nu reports it (11 to 72 MB, 20.4 GB in
+       * total, binned into the six groups below), 14441 MB actually resident,
+       * 1107 MB free at the start, -k 8 -g 8 --nocpups, 6.3 cores of work
+       * inside proclets, hog allocating 9000 MB in 1.34 s. Assumed: resident
+       * memory is the same 71% of reported size for every proclet, and the
+       * 6.3 cores are spread evenly. Guessed: sr02's size.
+       */
+      id: 'pagerank',
+      name: 'PageRank (grid) under a memory hog',
+      about: 'Modelled on your mfill run of 2026-11-24: PageRank holds 14.4 GB in 392 proclets on sr04 with 1.1 GB free, and a hog allocates 9 GB at about 6.7 GB/s from 1 ms. In the real run Nu moved 94 proclets (5.7 GB by its own count) to sr02 in the first second, could not keep up, and PageRank was OOM-killed. The simulator kills it too once free memory runs out (Constants, "OOM kill").',
+      nodes: [{ name: 'sr04', cores: 28, memMb: 15568 }, { name: 'sr02', cores: 28, memMb: 64 * GB }],
+      apps: [
+        { name: 'hog', kind: 'LC', nu: false, guaranteed: 3, groups: [], place: [on(3, 0)] },
+        {
+          name: 'pagerank', kind: 'BE', nu: true, guaranteed: 8, maxCores: 8, reactCpu: false,
+          groups: [[64, 29], [57.5, 128], [52.5, 105], [47.5, 72], [42.5, 45], [28, 13]].map(([mb]) => (
+            { name: mb + ' MB', memMb: mb, rssMb: +(mb * 0.708).toFixed(1), load: 0.016 })),
+          place: [on(0, 0, [29, 128, 105, 72, 45, 13]), on(0, 0, [0, 0, 0, 0, 0, 0])],
+        },
+      ],
+      timeline: Array.from({ length: 36 }, (_, i) => ({ t: 1000 + i * 37300, type: 'base', app: 0, node: 0, memMb: (i + 1) * 250 })),
+    },
+    ...[
+      /* Invented numbers, chosen so that every node is full at t = 0. */
+      {
+        id: 'full-cpu',
+        name: 'Full cluster: LC apps burst past the BE cores',
+        about: 'At 1 ms two LC apps on node0 jump from 1 to 4 cores, which the BE apps absorb. At 20 ms two more do: 17 cores of LC demand on a 16-core node.',
+        timeline: [
+          { t: 1000, type: 'group', app: 0, group: 0, node: 0, load: 0.5 },
+          { t: 1000, type: 'group', app: 1, group: 0, node: 0, load: 0.5 },
+          { t: 20000, type: 'group', app: 2, group: 0, node: 0, load: 0.5 },
+          { t: 20000, type: 'group', app: 3, group: 0, node: 0, load: 0.5 },
+        ],
+      },
+      {
+        id: 'full-mem',
+        name: 'Full cluster: an LC app grows on one node',
+        about: 'From 1 ms the cache app on node1 grows by 6 GB at 5 GB/s. The other nodes have 1 GB each above the watermark, plus 8 GB of BE soft memory.',
+        timeline: Array.from({ length: 30 }, (_, i) => ({ t: 1000 + i * 40000, type: 'base', app: 4, node: 1, memMb: (i + 1) * 200 })),
+      },
+      {
+        id: 'full-mem-all',
+        name: 'Full cluster: an LC app grows on every node',
+        about: 'From 1 ms the cache app grows by 10 GB on all four nodes at 5 GB/s each. That is more than the 8 GB of soft memory per node, so something has to give.',
+        timeline: [].concat(...[0, 1, 2, 3].map((n) => Array.from({ length: 50 }, (_, i) => ({ t: 1000 + i * 40000, type: 'base', app: 4, node: n, memMb: (i + 1) * 200 })))),
+      },
+    ].map((v) => Object.assign({
+      nodes: [0, 1, 2, 3].map((i) => ({ name: 'node' + i, cores: 16, memMb: 64 * GB })),
+      apps: LC_NAMES.map((name) => ({
+        name, kind: 'LC', nu: true, guaranteed: 1,
+        groups: [{ name: 'shard', memMb: 512, load: 0.125 }],
+        place: [0, 1, 2, 3].map(() => on(0, 0, [8])),
+      })).concat(['analytics', 'training'].map((name) => ({
+        name, kind: 'BE', nu: true, guaranteed: 1,
+        groups: [{ name: 'task', memMb: 256, load: 0.5 }, { name: 'data', memMb: 512, load: 0.01 }],
+        place: [0, 1, 2, 3].map(() => on(0, 0, [12, 28], 4 * GB)),
+      }))),
+    }, v, { about: 'Four 16-core, 64 GB nodes, all busy: each runs five LC stores (1 core, 4 GB in 512 MB shards) and two BE apps that want 7 cores each and share the other 11. 62 GB is in use, 8 GB of it BE soft memory. ' + v.about + ' Compare "Nu (as implemented)" with "LC first".' })),
+  ].map(QS.normalize);
+
+  if (typeof module !== 'undefined') module.exports = QS;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+/* The page: transport controls, cluster view, history charts, side panel. */
+(function () {
+  'use strict';
+  const QS = window.QS;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const col = (i) => `var(--app-${i % 8})`;
+  const MAX_DOTS = 240;
+
+  let scn = clone(QS.PRESETS[0]); // what the simulation runs
+  let draft = clone(scn);         // what the Setup and Constants tabs edit
+  let policyId = 'nu';
+  let sim = null;
+  let backStack = [];
+  let selNode = 0;
+  let timer = null;
+
+  /* ---------------- running ---------------- */
+
+  function rebuild(toT) {
+    sim = new QS.Sim(scn, policyId);
+    if (toT > 0) sim.run(toT);
+    if (selNode >= sim.nodes.length) selNode = 0;
+    render();
+  }
+
+  function advance(us, untilEvent, keepBack) {
+    if (!keepBack) backStack.push(sim.now);
+    try {
+      sim.run(us, untilEvent);
+    } catch (e) {
+      sim.logEv(null, 'warn', 'simulation error: ' + e.message);
+      stopPlay();
+    }
+    render();
+  }
+
+  function stopPlay() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    $('b-play').textContent = 'Play';
+    $('b-play').classList.remove('on');
+  }
+
+  function loadScenario(s) {
+    stopPlay();
+    scn = QS.normalize(clone(s));
+    draft = clone(scn);
+    backStack = [];
+    renderSetup();
+    renderInjectForm();
+    $('sel-node').innerHTML = scn.nodes.map((n, i) => `<option value="${i}">${esc(n.name)}</option>`).join('');
+    setDirty(false);
+    rebuild(0);
+  }
+
+  /* ---------------- cluster view ---------------- */
+
+  function instHtml(x, node) {
+    const c = col(x.app.id), P = sim.P, pr = x.ps;
+    const chips = [];
+    if (x.app.nu && pr.startUs >= 0 && !pr.cpuPressure) {
+      chips.push(`<span class="chip warn">congested ${QS.fmtT(sim.now - pr.startUs)} / ${QS.fmtT(P.cpuThreshUs)}</span>`);
+    } else if (!x.app.nu && x.congested) {
+      chips.push('<span class="chip warn">congested</span>');
+    }
+    if (pr.cpuPressure) chips.push('<span class="chip crit">CPU pressure</span>');
+    if (x.app.nu && pr.toReleaseMb > 0) chips.push(`<span class="chip crit">release ${QS.fmtMb(pr.toReleaseMb)}</span>`);
+    if (pr.status === 'HANDLING') chips.push(`<span class="chip act">handling ${esc(x.activity)}</span>`);
+    if (x.dead) chips.push('<span class="chip crit">OOM-killed</span>');
+    if (x.lpStatus && x.lpStatus.acquired && pr.status !== 'HANDLING') chips.push('<span class="chip act">held as destination</span>');
+
+    let dots = '';
+    if (x.app.nu) {
+      let n = 0;
+      const tip = (p) => `#${p.id} ${x.app.groups[p.group].name}: ${QS.fmtMb(p.memMb)}${p.rssMb !== p.memMb ? ` (${QS.fmtMb(p.rssMb)} resident)` : ''}, load ${p.load} (measured ${p.meas.toFixed(2)}), moved ${p.hops}×`;
+      for (const p of x.proclets) {
+        if (n++ >= MAX_DOTS) break;
+        dots += `<i class="dot g${p.group % 3}${p.state !== 'present' ? ' out' : ''}" title="${esc(tip(p))}"></i>`;
+      }
+      for (const p of sim.migrating) {
+        if (p.app === x.app && p.dest === node.id) dots += `<i class="dot in g${p.group % 3}" title="arriving: ${esc(tip(p))}"></i>`;
+      }
+      if (x.proclets.size > MAX_DOTS) dots += `<span class="muted">+${x.proclets.size - MAX_DOTS}</span>`;
+    }
+    const cores = x.congested
+      ? `<span class="short">${x.granted} of ${x.want} cores</span>` : `${x.granted} cores`;
+    const st = x.lpStatus;
+    return `<div class="inst${x.dead ? ' dead' : ''}" style="--c:${c}">
+      <div class="inst-h"><i class="sw"></i><b>${esc(x.app.name)}</b><span class="tag">${x.app.kind}${x.app.nu ? ' · NU' : ''}</span>
+        <span class="num">${cores} · ${QS.fmtMb(x.memMb)}${x.softMb ? ` (${QS.fmtMb(x.softMb)} soft)` : ''}${x.app.nu ? ` · ${x.proclets.size} proclets` : ''}</span></div>
+      ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
+      ${st ? `<div class="ctrl">controller sees <span class="num">${st.free.cores} cores, ${QS.fmtMb(st.free.memMbs)}</span> free here</div>` : ''}
+      ${dots ? `<div class="dots">${dots}</div>` : ''}
+    </div>`;
+  }
+
+  function nodeHtml(node) {
+    const P = sim.P;
+    const cpu = node.insts.map((x) => {
+      const c = col(x.app.id), w = Math.max(0, x.granted - x.hc);
+      return `<i class="seg" style="--c:${c};width:${(w / node.cores) * 100}%"></i>` +
+        (x.hc ? `<i class="seg h" style="--c:${c};width:${(Math.min(x.hc, x.granted) / node.cores) * 100}%" title="pressure handlers"></i>` : '');
+    }).join('');
+    const mem = node.insts.map((x) =>
+      `<i class="seg" style="--c:${col(x.app.id)};width:${Math.min(100, ((x.memMb - x.softMb) / node.memMb) * 100)}%"></i>` +
+      (x.softMb ? `<i class="seg s" style="--c:${col(x.app.id)};width:${(x.softMb / node.memMb) * 100}%" title="soft (evictable) memory"></i>` : '')).join('');
+    const mark = Math.max(0, 100 * (1 - P.memLowMb / node.memMb));
+    return `<article class="node${node.id === selNode ? ' sel' : ''}" data-node="${node.id}">
+      <div class="node-h"><h2>${esc(node.name)}</h2><span class="muted num">${node.cores} cores · ${QS.fmtMb(node.memMb)}</span></div>
+      <div class="meter"><span class="lab">CPU</span><div class="track">${cpu}</div><span class="val">${node.idle} idle</span></div>
+      <div class="meter"><span class="lab">MEM</span><div class="track">${mem}<i class="mark" style="left:${mark}%" title="low watermark"></i></div>
+        <span class="val${node.memLow ? ' short' : ''}">${QS.fmtMb(node.freeMb)} free</span></div>
+      ${node.insts.map((x) => instHtml(x, node)).join('')}
+    </article>`;
+  }
+
+  function renderLog() {
+    const el = $('log'), rows = sim.log.slice(-400);
+    const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+    el.innerHTML = rows.length ? '<table>' + rows.map((e) => {
+      const who = [e.node >= 0 ? sim.nodes[e.node].name : '', e.app >= 0 ? sim.apps[e.app].name : ''].filter(Boolean).join(' · ');
+      return `<tr class="k-${e.kind}"><td class="n">${QS.fmtT(e.t)}</td><td class="w">${esc(who)}</td><td class="m">${esc(e.msg)}</td></tr>`;
+    }).join('') + '</table>' : '<p class="muted">Nothing has happened yet. Step forward, or press Next event.</p>';
+    if (stick) el.scrollTop = el.scrollHeight;
+  }
+
+  function renderTimeline() {
+    const items = scn.timeline.map((e, i) => ({ e, i })).sort((a, b) => a.e.t - b.e.t);
+    $('timeline').innerHTML = items.length ? items.map(({ e, i }) =>
+      `<li class="${e.t <= sim.now ? 'past' : ''}"><span class="num">${QS.fmtT(e.t)}</span><span>${esc(sim.describe(e))}</span>
+       <button class="link" data-rm-tl="${i}" title="Remove and replay">remove</button></li>`).join('')
+      : '<li class="muted">No scheduled changes.</li>';
+  }
+
+  function render() {
+    $('clock').textContent = QS.fmtT(sim.now);
+    $('tickno').textContent = 'tick ' + sim.tick;
+    const s = sim.stats;
+    $('summary').innerHTML = [
+      ['handler runs', s.handlerRuns], ['rounds', s.rounds], ['proclets migrated', s.migrated],
+      ['moved', QS.fmtMb(s.mbMoved)], ['skipped', s.skipped], ['refusals', s.denied],
+    ].concat(s.evictedMb ? [['soft memory evicted', QS.fmtMb(s.evictedMb)]] : [],
+      s.parked ? [['checkpointed to disk', s.parked], ['restored', s.restored]] : [],
+      s.killed ? [['OOM kills', s.killed], ['proclets lost', s.deadProclets]] : []).map(([k, v]) => `<span><span class="muted">${k}</span> <b>${v}</b></span>`).join('');
+    $('shapes').innerHTML = '<span>One mark per proclet:</span>' + sim.apps.filter((a) => a.nu).map((a) =>
+      a.groups.map((g, gi) => `<span style="--c:${col(a.id)}"><i class="dot g${gi % 3}"></i> ${esc(a.name)} ${esc(g.name)} (${QS.fmtMb(g.memMb)}, ${g.load} cores)</span>`).join('')).join('') +
+      '<span class="key"><i class="dot"></i> present</span><span class="key"><i class="dot out"></i> leaving</span><span class="key"><i class="dot in"></i> arriving</span>';
+    $('cluster').innerHTML = sim.nodes.map(nodeHtml).join('');
+    renderLog();
+    renderTimeline();
+    $('sel-node').value = String(selNode);
+    const st = sim.settled(), el = $('status');
+    el.className = 'chip ' + (st === 'quiet' ? 'done' : st === 'stuck' ? 'stuck' : '');
+    el.textContent = st === 'quiet' ? (sim.now ? 'settled: nothing left to react to' : '')
+      : st === 'stuck' ? 'stuck: pressure remains, handlers move nothing' : '';
+    renderOutcome();
+    renderRounds();
+    drawCharts();
+  }
+
+  /* ---------------- outcome per application ---------------- */
+
+  function renderOutcome() {
+    const pct = (a, b) => (b > 0 ? ((100 * a) / b).toFixed(1) + '%' : '–');
+    const moved = {};
+    for (const r of sim.rounds) if (r.src >= 0 && r.dst >= 0) moved[r.app] = (moved[r.app] || 0) + r.moves.length;
+    $('outcome').innerHTML = `<table class="outcome"><tr><th>app</th><th>class</th><th title="cores of work it wants right now, over all nodes">wants now</th><th title="share of that it is getting right now">served now</th>
+      <th title="share of all the work it wanted since t = 0 that it got">served so far</th><th title="time with any instance short of cores, or with proclets parked or lost">time short</th>
+      <th>proclets moved</th><th>on disk</th><th>lost</th></tr>${sim.apps.map((a) => {
+        let d = a.lostLoad, w = 0;
+        for (const x of a.insts.values()) { d += x.demand; w += x.demand * x.ratio; }
+        const dead = sim.proclets.reduce((n, p) => n + (p.app === a && p.state === 'dead' ? 1 : 0), 0);
+        return `<tr><td><i class="sw" style="--c:${col(a.id)}"></i> ${esc(a.name)}</td><td>${a.kind}</td><td class="num">${d.toFixed(2)}</td>
+          <td class="num${w < d - 1e-6 ? ' short' : ''}">${pct(w, d)}</td><td class="num">${pct(a.acc.served, a.acc.demand)}</td><td class="num">${QS.fmtT(a.acc.shortUs)}</td>
+          <td class="num">${moved[a.id] || 0}</td><td class="num">${a.parked.length + (a.restoring ? 1 : 0)}</td><td class="num${dead ? ' short' : ''}">${dead}</td></tr>`;
+      }).join('')}</table>`;
+  }
+
+  /* ---------------- migration decisions ---------------- */
+
+  const where = (n) => (n < 0 ? 'disk' : sim.nodes[n].name);
+
+  function renderRounds() {
+    const flows = new Map();
+    for (const r of sim.rounds) {
+      if (!r.moves.length) continue;
+      const k = `${r.app}:${r.src}:${r.dst}`, f = flows.get(k) || { r, n: 0, mb: 0 };
+      f.n += r.moves.length;
+      f.mb += r.moves.reduce((a, m) => a + m.memMb, 0);
+      flows.set(k, f);
+    }
+    $('flows').innerHTML = Array.from(flows.values()).map((f) =>
+      `<span><i class="sw" style="--c:${col(f.r.app)}"></i> ${esc(sim.apps[f.r.app].name)}: ${esc(where(f.r.src))} → ${esc(where(f.r.dst))} <b class="num">×${f.n}</b> (${QS.fmtMb(f.mb)})</span>`).join('');
+    if (!sim.rounds.length) {
+      $('rounds').innerHTML = '<p class="muted">No migration rounds yet. A round is one batch of proclets offered to one destination.</p>';
+      return;
+    }
+    const el = $('rounds'), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+    const open = new Set(Array.from(el.querySelectorAll('details[open]')).map((d) => d.dataset.r));
+    el.innerHTML = `<table><tr><th>#</th><th>time</th><th>app</th><th>from → to</th><th>why</th><th>destination had</th><th>outcome</th></tr>
+      ${sim.rounds.map((r) => {
+        const app = sim.apps[r.app], by = {};
+        for (const m of r.moves) by[m.group] = (by[m.group] || 0) + 1;
+        const groups = Object.keys(by).map((g) => `${by[g]} ${esc(app.groups[g].name)}`).join(', ');
+        const mb = r.moves.reduce((a, m) => a + m.memMb, 0);
+        const why = r.src < 0 ? 'a node has room again'
+          : [r.cpu ? 'CPU pressure' : '', r.toReleaseMb ? `release ${QS.fmtMb(r.toReleaseMb)}` : '', r.dst < 0 ? 'no node had room' : ''].filter(Boolean).join(', ');
+        const notes = [];
+        if (r.t1 == null) notes.push('in progress');
+        if (r.skipped) notes.push(`${r.skipped} skipped, pressure gone`);
+        if (r.refused) notes.push('destination refused the next one');
+        return `<tr><td class="n num">${r.id + 1}</td>
+          <td class="n num">${QS.fmtT(r.t0)}${r.t1 != null ? ' – ' + QS.fmtT(r.t1) : ' –'}</td>
+          <td class="n"><i class="sw" style="--c:${col(r.app)}"></i> ${esc(app.name)}</td>
+          <td class="n">${esc(where(r.src))} → ${esc(where(r.dst))}</td>
+          <td>${why}</td>
+          <td class="n num">${r.destFree ? `${r.destFree.cores} cores, ${QS.fmtMb(r.destFree.memMbs)}` : '–'}</td>
+          <td><details data-r="${r.id}"${open.has(String(r.id)) ? ' open' : ''}><summary>moved <b>${r.moves.length}</b> of ${r.offered} offered${groups ? ` (${groups}; ${QS.fmtMb(mb)})` : ''}${notes.length ? ` <span class="bad">· ${notes.join(' · ')}</span>` : ''}</summary>
+            <div class="ids">${r.moves.map((m) => `#${m.p} ${QS.fmtT(m.t1 - m.t0)}`).join(' · ') || 'none'}</div></details></td></tr>`;
+      }).join('')}</table>`;
+    if (stick) el.scrollTop = el.scrollHeight;
+  }
+
+  function drawLanes() {
+    const cv = $('ch-lanes'), css = getComputedStyle(document.documentElement);
+    const v = (n) => css.getPropertyValue(n).trim();
+    const lane = 30, T = 6, B = 16, L = 52, R = 6;
+    const disk = sim.rounds.some((r) => r.src < 0 || r.dst < 0) || sim.apps.some((a) => a.restoring);
+    const lanes = sim.nodes.map((n) => n.name).concat(disk ? ['disk'] : []);
+    cv.style.height = T + B + lane * lanes.length + 'px';
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = T + B + lane * lanes.length;
+    if (!W) return;
+    cv.width = W * dpr;
+    cv.height = H * dpr;
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pw = W - L - R, win = +$('sel-win').value;
+    const t1 = Math.max(sim.now, 1), t0 = win ? Math.max(0, t1 - win) : 0;
+    const X = (t) => L + ((Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0)) * pw;
+    const Y = (n) => T + lane * (n < 0 ? sim.nodes.length : n) + lane / 2;
+    g.font = '10px ' + (v('--mono') || 'monospace');
+    g.textBaseline = 'middle';
+    lanes.forEach((name, i) => {
+      g.strokeStyle = v('--line');
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(L, Y(i));
+      g.lineTo(L + pw, Y(i));
+      g.stroke();
+      g.fillStyle = v('--muted');
+      g.textAlign = 'right';
+      g.fillText(name, L - 6, Y(i));
+    });
+    for (const sp of sim.spans) {
+      const e = sp.t1 == null ? sim.now : sp.t1;
+      if (e < t0) continue;
+      g.globalAlpha = 0.3;
+      g.fillStyle = v(`--app-${sp.app % 8}`);
+      g.fillRect(X(sp.t0), Y(sp.node) - 5, Math.max(1, X(e) - X(sp.t0)), 10);
+      g.globalAlpha = 1;
+    }
+    const line = (app, src, dst, a, b, live) => {
+      if (b < t0) return;
+      g.strokeStyle = g.fillStyle = v(`--app-${app % 8}`);
+      g.lineWidth = 1.2;
+      g.globalAlpha = live ? 0.5 : 0.9;
+      g.beginPath();
+      g.moveTo(X(a), Y(src));
+      g.lineTo(X(b), Y(dst));
+      g.stroke();
+      if (!live) {
+        g.beginPath();
+        g.arc(X(b), Y(dst), 2, 0, 6.3);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    };
+    for (const r of sim.rounds) for (const m of r.moves) line(r.app, r.src, r.dst, m.t0, m.t1, false);
+    for (const p of sim.migrating) {
+      const f = Math.min(1, (sim.now - p.t0) / Math.max(1e-9, p.t1 - p.t0));
+      const ys = Y(p.node) + (Y(p.dest) - Y(p.node)) * f;
+      g.strokeStyle = v(`--app-${p.app.id % 8}`);
+      g.globalAlpha = 0.6;
+      g.setLineDash([3, 2]);
+      g.beginPath();
+      g.moveTo(X(p.t0), Y(p.node));
+      g.lineTo(X(sim.now), ys);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
+    for (const e of sim.timeline) {
+      if (e.t < t0 || e.t > t1) continue;
+      g.strokeStyle = v('--accent');
+      g.setLineDash([2, 3]);
+      g.beginPath();
+      g.moveTo(X(e.t), T);
+      g.lineTo(X(e.t), H - B);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    g.fillStyle = v('--muted');
+    g.textBaseline = 'top';
+    g.textAlign = 'left';
+    g.fillText(QS.fmtT(t0), L, H - B + 3);
+    g.textAlign = 'right';
+    g.fillText(QS.fmtT(t1), L + pw, H - B + 3);
+  }
+
+  /* ---------------- history charts ---------------- */
+
+  function drawStack(cv, key, cap, dashAt, fmt) {
+    const css = getComputedStyle(document.documentElement);
+    const v = (n) => css.getPropertyValue(n).trim();
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W) return;
+    cv.width = W * dpr;
+    cv.height = H * dpr;
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const L = 52, R = 6, T = 6, B = 16, pw = W - L - R, ph = H - T - B;
+    const hist = sim.hist, win = +$('sel-win').value;
+    const t1 = Math.max(sim.now, 1), t0 = win ? Math.max(0, t1 - win) : 0;
+    let i0 = 0;
+    while (i0 < hist.length - 1 && hist[i0 + 1].t < t0) i0++;
+    const stride = Math.max(1, Math.floor((hist.length - i0) / (pw * 2)));
+    const pts = [];
+    for (let i = i0; i < hist.length; i += stride) pts.push(hist[i]);
+    if (pts[pts.length - 1] !== hist[hist.length - 1]) pts.push(hist[hist.length - 1]);
+    const X = (t) => L + ((Math.max(t, t0) - t0) / (t1 - t0)) * pw;
+    const Y = (y) => T + ph - (Math.min(y, cap) / cap) * ph;
+    const node = sim.nodes[selNode];
+    const base = pts.map(() => 0);
+    node.insts.forEach((x, k) => {
+      const top = pts.map((h, j) => base[j] + h.n[selNode][key][k]);
+      g.beginPath();
+      g.moveTo(X(pts[0].t), Y(base[0]));
+      for (let j = 0; j < pts.length; j++) {
+        if (j) g.lineTo(X(pts[j].t), Y(top[j - 1]));
+        g.lineTo(X(pts[j].t), Y(top[j]));
+      }
+      g.lineTo(X(t1), Y(top[top.length - 1]));
+      g.lineTo(X(t1), Y(base[base.length - 1]));
+      for (let j = pts.length - 1; j >= 0; j--) {
+        g.lineTo(X(pts[j].t), Y(base[j]));
+        if (j) g.lineTo(X(pts[j].t), Y(base[j - 1]));
+      }
+      g.closePath();
+      g.fillStyle = v(`--app-${x.app.id % 8}`);
+      g.fill();
+      for (let j = 0; j < pts.length; j++) base[j] = top[j];
+    });
+    g.strokeStyle = v('--line');
+    g.lineWidth = 1;
+    g.strokeRect(L + 0.5, T + 0.5, pw - 1, ph - 1);
+    if (dashAt != null) {
+      g.strokeStyle = v('--crit');
+      g.setLineDash([4, 3]);
+      g.beginPath();
+      g.moveTo(L, Y(dashAt));
+      g.lineTo(L + pw, Y(dashAt));
+      g.stroke();
+      g.setLineDash([]);
+    }
+    g.fillStyle = v('--muted');
+    g.font = '10px ' + (v('--mono') || 'monospace');
+    g.textAlign = 'right';
+    g.textBaseline = 'middle';
+    g.fillText(fmt(cap), L - 5, T + 5);
+    g.fillText(fmt(cap / 2), L - 5, Y(cap / 2));
+    g.fillText('0', L - 5, T + ph - 3);
+    g.textBaseline = 'top';
+    g.textAlign = 'left';
+    g.fillText(QS.fmtT(t0), L, T + ph + 3);
+    g.textAlign = 'right';
+    g.fillText(QS.fmtT(t1), L + pw, T + ph + 3);
+  }
+
+  function drawCharts() {
+    const node = sim.nodes[selNode];
+    if (!node) return;
+    $('legend').innerHTML = node.insts.map((x) => `<span><i class="sw" style="--c:${col(x.app.id)}"></i> ${esc(x.app.name)}</span>`).join('');
+    drawLanes();
+    drawStack($('ch-cpu'), 'g', node.cores, null, (y) => y + ' cores');
+    drawStack($('ch-mem'), 'm', node.memMb, node.memMb - sim.P.memLowMb, (y) => (y / 1024).toFixed(1) + ' GB');
+  }
+
+  /* ---------------- "Change" tab ---------------- */
+
+  function injectTargets() {
+    const out = [];
+    scn.apps.forEach((a, ai) => {
+      a.place.forEach((pl, ni) => {
+        if (pl.on) out.push({ v: `base:${ai}:${ni}`, label: `${a.name} on ${scn.nodes[ni].name}: baseline cores / memory` });
+      });
+      if (a.nu) a.groups.forEach((g, gi) => {
+        out.push({ v: `group:${ai}:${gi}:-1`, label: `${a.name} ${g.name} proclets, all nodes: load / size each` });
+        a.place.forEach((pl, ni) => {
+          if (pl.on) out.push({ v: `group:${ai}:${gi}:${ni}`, label: `${a.name} ${g.name} proclets now on ${scn.nodes[ni].name}: load / size each` });
+        });
+      });
+    });
+    return out;
+  }
+
+  function renderInjectForm() {
+    const ts = injectTargets();
+    $('inject').innerHTML = `
+      <div class="row"><select id="inj-target" aria-label="What to change">${ts.map((t) => `<option value="${t.v}">${esc(t.label)}</option>`).join('')}</select></div>
+      <div class="row">
+        <label><span id="inj-l1">cores</span> <input id="inj-a" type="number" step="any" min="0" placeholder="same"></label>
+        <label><span id="inj-l2">memory MB</span> <input id="inj-b" type="number" step="any" min="0" placeholder="same"></label>
+        <label>in <input id="inj-delay" type="number" step="any" min="0" value="0"> ms</label>
+      </div>
+      <div class="row"><button id="inj-go" class="primary">Schedule change</button><span id="inj-msg" class="muted">Blank fields stay as they are. A delay of 0 applies now.</span></div>`;
+    syncInjectLabels();
+  }
+
+  function syncInjectLabels() {
+    const t = $('inj-target');
+    if (!t || !t.value) return;
+    const g = t.value.startsWith('group');
+    $('inj-l1').textContent = g ? 'load (cores each)' : 'cores';
+    $('inj-l2').textContent = g ? 'size (MB each)' : 'memory MB';
+  }
+
+  function doInject() {
+    const parts = $('inj-target').value.split(':'), a = $('inj-a').value, b = $('inj-b').value;
+    if (a === '' && b === '') {
+      $('inj-msg').textContent = 'Enter at least one new value.';
+      return;
+    }
+    const e = { t: sim.now + Math.max(0, +$('inj-delay').value || 0) * 1000, type: parts[0], app: +parts[1] };
+    if (e.type === 'base') {
+      e.node = +parts[2];
+      if (a !== '') e.cores = +a;
+    } else {
+      e.group = +parts[2];
+      e.node = +parts[3];
+      if (a !== '') e.load = +a;
+    }
+    if (b !== '') e.memMb = +b;
+    scn.timeline.push(e);
+    draft.timeline = clone(scn.timeline);
+    sim.inject(clone(e));
+    $('inj-msg').textContent = `Scheduled at ${QS.fmtT(e.t)}.`;
+    render();
+  }
+
+  /* ---------------- Setup and Constants tabs ---------------- */
+
+  const num = (p, v, step) => `<input type="number" step="${step || 'any'}" min="0" data-p="${p}" id="f-${p}" value="${v}">`;
+  const txt = (p, v) => `<input type="text" data-p="${p}" id="f-${p}" value="${esc(v)}">`;
+  const chk = (p, v) => `<input type="checkbox" data-p="${p}" id="f-${p}"${v ? ' checked' : ''}>`;
+
+  function renderSetup() {
+    const d = draft;
+    let h = `<fieldset><legend>Nodes</legend><div class="scroll-x"><table class="grid">
+      <tr><th>name</th><th>cores</th><th>memory MB</th><th></th></tr>
+      ${d.nodes.map((n, i) => `<tr><td>${txt(`nodes.${i}.name`, n.name)}</td><td>${num(`nodes.${i}.cores`, n.cores, 1)}</td>
+        <td>${num(`nodes.${i}.memMb`, n.memMb)}</td><td><button class="link" data-act="rmNode:${i}">remove</button></td></tr>`).join('')}
+      </table></div><div class="row"><button data-act="addNode">Add node</button></div></fieldset>`;
+    d.apps.forEach((a, ai) => {
+      const p = `apps.${ai}`;
+      h += `<fieldset style="--c:${col(ai)}"><legend><i class="sw"></i> ${esc(a.name)}</legend>
+        <div class="row"><label>name ${txt(p + '.name', a.name)}</label>
+          <label>class <select data-p="${p}.kind" id="f-${p}.kind"><option${a.kind === 'LC' ? ' selected' : ''}>LC</option><option${a.kind === 'BE' ? ' selected' : ''}>BE</option></select></label>
+          <label>${chk(p + '.nu', a.nu)} Nu app (proclets migrate)</label></div>
+        <div class="row"><label>guaranteed cores ${num(p + '.guaranteed', a.guaranteed, 1)}</label>
+          <label>max cores (0 = all) ${num(p + '.maxCores', a.maxCores, 1)}</label></div>
+        ${a.nu ? `<div class="row"><label>${chk(p + '.reactCpu', a.reactCpu)} reacts to CPU pressure</label><label>${chk(p + '.reactMem', a.reactMem)} reacts to memory pressure</label></div>
+        <h3>Proclet groups</h3><div class="scroll-x"><table class="grid"><tr><th>name</th><th>MB each</th><th>resident MB (0 = same)</th><th>load each (cores)</th><th></th></tr>
+          ${a.groups.map((g, gi) => `<tr><td>${txt(`${p}.groups.${gi}.name`, g.name)}</td><td>${num(`${p}.groups.${gi}.memMb`, g.memMb)}</td><td>${num(`${p}.groups.${gi}.rssMb`, g.rssMb || 0)}</td>
+            <td>${num(`${p}.groups.${gi}.load`, g.load)}</td><td><button class="link" data-act="rmGroup:${ai}:${gi}">remove</button></td></tr>`).join('')}
+        </table></div><div class="row"><button data-act="addGroup:${ai}">Add group</button></div>` : ''}
+        <h3>Placement at t = 0</h3><div class="scroll-x"><table class="grid">
+          <tr><th>node</th><th>runs</th><th>baseline cores</th><th>baseline MB</th><th>soft MB</th>${a.nu ? a.groups.map((g) => `<th># ${esc(g.name)}</th>`).join('') : ''}</tr>
+          ${a.place.map((pl, ni) => `<tr><td>${esc(d.nodes[ni].name)}</td><td>${chk(`${p}.place.${ni}.on`, pl.on)}</td>
+            <td>${num(`${p}.place.${ni}.baseCores`, pl.baseCores)}</td><td>${num(`${p}.place.${ni}.baseMemMb`, pl.baseMemMb)}</td><td>${num(`${p}.place.${ni}.softMb`, pl.softMb || 0)}</td>
+            ${a.nu ? a.groups.map((g, gi) => `<td>${num(`${p}.place.${ni}.counts.${gi}`, pl.counts[gi], 1)}</td>`).join('') : ''}</tr>`).join('')}
+        </table></div>
+        <div class="row"><button class="link" data-act="rmApp:${ai}">remove app</button></div></fieldset>`;
+    });
+    h += '<div class="row"><button data-act="addApp">Add app</button></div>';
+    $('setup').innerHTML = h;
+
+    const secs = {};
+    for (const def of QS.PARAM_DEFS) (secs[def.section] = secs[def.section] || []).push(def);
+    const cur = Object.assign(QS.defaultParams(), d.params);
+    $('params').innerHTML = Object.keys(secs).map((s) => `<fieldset><legend>${esc(s)}</legend>
+      ${secs[s].map((def) => `<div><div class="row"><label for="f-params.${def.key}">${esc(def.label)}</label>
+        ${num('params.' + def.key, cur[def.key])}<span class="muted">${esc(def.unit)}</span></div>
+        ${def.src ? `<div class="src">${esc(def.src)}</div>` : ''}</div>`).join('')}</fieldset>`).join('');
+    $('json').value = JSON.stringify(d);
+  }
+
+  function setDirty(on) {
+    $('dirty').hidden = $('dirty2').hidden = !on;
+  }
+
+  function onDraftChange(ev) {
+    const el = ev.target, p = el.dataset.p;
+    if (!p) return;
+    const path = p.split('.');
+    let o = draft;
+    for (let i = 0; i < path.length - 1; i++) o = o[path[i]];
+    const k = path[path.length - 1];
+    o[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value || 0 : el.value;
+    setDirty(true);
+    if (k === 'nu' || k === 'name') renderSetup();
+    else $('json').value = JSON.stringify(draft);
+  }
+
+  function onDraftAct(ev) {
+    const act = ev.target.dataset.act;
+    if (!act) return;
+    const [name, a, b] = act.split(':');
+    const d = draft;
+    if (name === 'addNode') {
+      const last = d.nodes[d.nodes.length - 1] || { cores: 16, memMb: 65536 };
+      d.nodes.push({ name: 'node' + d.nodes.length, cores: last.cores, memMb: last.memMb });
+    } else if (name === 'rmNode' && d.nodes.length > 1) {
+      d.nodes.splice(+a, 1);
+      d.apps.forEach((x) => x.place.splice(+a, 1));
+      d.timeline = d.timeline.filter((e) => e.node !== +a).map((e) => (e.node > +a ? Object.assign(e, { node: e.node - 1 }) : e));
+    } else if (name === 'addApp') {
+      d.apps.push({ name: 'app' + d.apps.length, kind: 'BE', nu: true, groups: [{ name: 'proclet', memMb: 64, load: 0.1 }], place: [] });
+    } else if (name === 'rmApp') {
+      d.apps.splice(+a, 1);
+      d.timeline = d.timeline.filter((e) => e.app !== +a).map((e) => (e.app > +a ? Object.assign(e, { app: e.app - 1 }) : e));
+    } else if (name === 'addGroup') {
+      d.apps[+a].groups.push({ name: 'group' + d.apps[+a].groups.length, memMb: 64, load: 0.1 });
+    } else if (name === 'rmGroup') {
+      d.apps[+a].groups.splice(+b, 1);
+      d.apps[+a].place.forEach((pl) => pl.counts.splice(+b, 1));
+      d.timeline = d.timeline.filter((e) => !(e.type === 'group' && e.app === +a && e.group === +b))
+        .map((e) => (e.type === 'group' && e.app === +a && e.group > +b ? Object.assign(e, { group: e.group - 1 }) : e));
+    } else return;
+    QS.normalize(d);
+    setDirty(true);
+    renderSetup();
+  }
+
+  /* ---------------- wiring ---------------- */
+
+  function init() {
+    $('sel-scn').innerHTML = QS.PRESETS.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('') + '<option value="-1" hidden>custom</option>';
+    $('sel-pol').innerHTML = Object.keys(QS.policies).map((id) => `<option value="${id}">${esc(QS.policies[id].label || id)}</option>`).join('');
+    const about = () => {
+      const s = QS.PRESETS[+$('sel-scn').value];
+      $('about').textContent = (s ? s.about + ' ' : '') + 'Policy: ' + (QS.policies[policyId].blurb || '');
+    };
+
+    $('sel-scn').onchange = () => { loadScenario(QS.PRESETS[+$('sel-scn').value]); about(); };
+    $('sel-pol').onchange = () => { policyId = $('sel-pol').value; stopPlay(); backStack = []; rebuild(0); about(); };
+    $('sel-node').onchange = () => { selNode = +$('sel-node').value; render(); };
+    $('sel-win').onchange = drawCharts;
+    $('cluster').onclick = (e) => {
+      const n = e.target.closest('[data-node]');
+      if (n) { selNode = +n.dataset.node; render(); }
+    };
+
+    $('transport').onclick = (e) => {
+      const s = e.target.dataset.step;
+      if (s) advance(s === 'tick' ? sim.P.tickUs : +s);
+    };
+    $('b-jump').onclick = () => advance(Math.max(0, +$('jump-ms').value || 0) * 1000);
+    $('b-next').onclick = () => advance(1e6, true);
+    const toEnd = () => {
+      stopPlay();
+      backStack.push(sim.now);
+      const cap = sim.now + 5e6;
+      // Step past any state that already looks settled, then run until it is.
+      sim.run(sim.P.tickUs);
+      if (!sim.settled()) sim.run(5e6, false, true);
+      if (sim.now >= cap) sim.logEv(null, 'warn', 'Run to end stopped after 5 s of simulated time without settling');
+      render();
+    };
+    $('b-end').onclick = toEnd;
+    $('b-reset').onclick = () => { stopPlay(); backStack = []; rebuild(0); };
+    $('b-back').onclick = () => { stopPlay(); rebuild(backStack.length ? backStack.pop() : 0); };
+    $('b-play').onclick = () => {
+      if (timer) return stopPlay();
+      backStack.push(sim.now);
+      $('b-play').textContent = 'Pause';
+      $('b-play').classList.add('on');
+      timer = setInterval(() => {
+        advance(+$('play-speed').value, false, true);
+        if (sim.settled()) stopPlay();
+      }, 50);
+    };
+    document.addEventListener('keydown', (e) => {
+      if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowRight') { advance(e.shiftKey ? 1000 : sim.P.tickUs); e.preventDefault(); }
+      else if (e.key === 'n' || e.key === 'N') advance(1e6, true);
+      else if (e.key === 'e' || e.key === 'E') toEnd();
+    });
+
+    $('tabs').onclick = (e) => {
+      const t = e.target.dataset.tab;
+      if (!t) return;
+      for (const b of $('tabs').children) {
+        b.classList.toggle('on', b.dataset.tab === t);
+        $('tab-' + b.dataset.tab).hidden = b.dataset.tab !== t;
+      }
+    };
+
+    $('inject').addEventListener('change', (e) => { if (e.target.id === 'inj-target') syncInjectLabels(); });
+    $('inject').addEventListener('click', (e) => { if (e.target.id === 'inj-go') doInject(); });
+    $('timeline').onclick = (e) => {
+      const i = e.target.dataset.rmTl;
+      if (i == null) return;
+      scn.timeline.splice(+i, 1);
+      draft.timeline = clone(scn.timeline);
+      rebuild(sim.now);
+    };
+
+    for (const id of ['setup', 'params']) {
+      $(id).addEventListener('change', onDraftChange);
+      $(id).addEventListener('click', onDraftAct);
+    }
+    const apply = () => { $('sel-scn').value = '-1'; loadScenario(draft); about(); };
+    $('b-apply').onclick = $('b-apply2').onclick = apply;
+    $('b-json-load').onclick = () => {
+      try {
+        draft = QS.normalize(JSON.parse($('json').value));
+        apply();
+        $('json-msg').textContent = 'Loaded.';
+      } catch (err) {
+        $('json-msg').textContent = 'Not valid scenario JSON: ' + err.message;
+      }
+    };
+    $('b-json-copy').onclick = () => {
+      const ta = $('json');
+      const fallback = () => { ta.select(); $('json-msg').textContent = 'Selected. Copy with Ctrl/Cmd + C.'; };
+      if (navigator.clipboard) navigator.clipboard.writeText(ta.value).then(() => { $('json-msg').textContent = 'Copied.'; }, fallback);
+      else fallback();
+    };
+
+    window.addEventListener('resize', drawCharts);
+    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq && mq.addEventListener) mq.addEventListener('change', drawCharts);
+    new MutationObserver(drawCharts).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+    loadScenario(QS.PRESETS[0]);
+    about();
+  }
+
+  init();
+})();
+</script>

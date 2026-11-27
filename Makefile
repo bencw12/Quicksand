@@ -8,6 +8,11 @@ INC += -Iinc -I$(CALADAN_PATH)/bindings/cc -I$(CALADAN_PATH) -I/usr/include/libn
 override CXXFLAGS += -DNCORES=$(NCORES) -ftemplate-backtrace-limit=0
 override LDFLAGS += -lcrypto -lpthread -lboost_program_options -lnuma -Wno-stringop-overflow \
                     -Wno-alloc-size-larger-than -ldl
+# Nu maps [0x400000000000, 0x600000000000) with MAP_FIXED for stacks
+# (src/stack_manager.cpp). A PIE executable with ASLR disabled loads at
+# 0x555555554000, inside that range, and is overwritten. Link non-PIE so the
+# binary sits at 0x400000.
+override LDFLAGS += -no-pie
 
 librt_libs = $(CALADAN_PATH)/bindings/cc/librt++.a
 
@@ -116,6 +121,8 @@ bench_fragmentation_src = bench/bench_fragmentation.cpp
 bench_fragmentation_obj = $(bench_fragmentation_src:.cpp=.o)
 bench_real_mem_pressure_src = bench/bench_real_mem_pressure.cpp
 bench_real_mem_pressure_obj = $(bench_real_mem_pressure_src:.cpp=.o)
+bench_memcg_grow_src = bench/bench_memcg_grow.cpp
+bench_memcg_grow_obj = $(bench_memcg_grow_src:.cpp=.o)
 bench_real_cpu_pressure_src = bench/bench_real_cpu_pressure.cpp
 bench_real_cpu_pressure_obj = $(bench_real_cpu_pressure_src:.cpp=.o)
 bench_controller_src = bench/bench_controller.cpp
@@ -156,7 +163,7 @@ bin/bench_proclet_call_tput bin/bench_proclet_call_lat bin/bench_thread \
 bin/bench_migrate bin/test_sync_hash_map bin/test_dis_hash_table \
 bin/bench_hashtable_timeseries bin/bench_fake_migration bin/test_nested_proclet \
 bin/test_dis_mem_pool bin/test_rem_raw_ptr bin/test_rem_unique_ptr \
-bin/test_rem_shared_ptr bin/bench_fragmentation bin/test_perf bin/bench_real_mem_pressure \
+bin/test_rem_shared_ptr bin/bench_fragmentation bin/test_perf bin/bench_real_mem_pressure bin/bench_memcg_grow \
 bin/bench_real_cpu_pressure bin/test_cpu_load bin/test_tcp_poll bin/test_thread \
 bin/test_fast_path bin/test_slow_path bin/ctrl_main bin/test_max_num_proclets \
 bin/test_sharded_partitioner bin/bench_controller bin/test_sharded_vector \
@@ -268,6 +275,8 @@ bin/bench_fragmentation: $(bench_fragmentation_obj) $(librt_libs) $(RUNTIME_DEPS
 	$(LDXX) -o $@ $(bench_fragmentation_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
 bin/bench_real_mem_pressure: $(bench_real_mem_pressure_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)
 	$(LDXX) -o $@ $(bench_real_mem_pressure_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
+bin/bench_memcg_grow: $(bench_memcg_grow_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)
+	$(LDXX) -o $@ $(bench_memcg_grow_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
 bin/bench_real_cpu_pressure: $(bench_real_cpu_pressure_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)
 	$(LDXX) -o $@ $(bench_real_cpu_pressure_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
 bin/bench_controller: $(bench_controller_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)

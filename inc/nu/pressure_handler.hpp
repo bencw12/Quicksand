@@ -77,6 +77,7 @@ class PressureHandler {
       cpu_pressure_sorted_proclets_;
   rt::Thread update_th_;
   rt::Thread flush_th_;
+  rt::Thread census_th_;
   std::atomic<int> active_handlers_;
   AuxHandlerState aux_handler_states_[kNumAuxHandlers];
   bool mock_;
@@ -85,6 +86,7 @@ class PressureHandler {
   std::vector<std::pair<ProcletMigrationTask, Resource>> pick_tasks(
       uint32_t min_num_proclets, uint32_t min_mem_mbs);
   void update_sorted_proclets();
+  void census(const char *path);
   void register_handlers();
   void pause_aux_handlers();
   void __main_handler();

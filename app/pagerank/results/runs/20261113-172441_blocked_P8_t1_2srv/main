@@ -1,0 +1,21 @@
+CPU 41| <5> cpu: detected 56 cores, 1 nodes
+CPU 41| <5> time: detected 1999 ticks / us
+[  0.000589] CPU 41| <5> loading configuration from '.conf_1411158'
+kthread 0: tid 1411158
+kthread 1: tid 1411244
+kthread 2: tid 1411246
+kthread 3: tid 1411245
+RPCFlow::New: dial with affinity 0 to 12120101:12345 failed: -110
+RPCFlow::New: dial with affinity 0 to 12120101:12345 failed: -110
+RPCFlow::New: dial with affinity 0 to 12120101:12345 failed: -110
+RPCFlow::New: dial with affinity 0 to 12120101:12345 failed: -110
+RPCFlow::New: dial with affinity 0 to 12120101:12345 failed: -110
+[ 25.736395] CPU 03| <0> FATAL: src/utils/rpc.cpp:378 ASSERTION 'tries >= 4' FAILED IN 'New'
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x47868f]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x480100]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x411047]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x449699]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x47c3a6]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x45561b]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x45f71b]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x46a090]

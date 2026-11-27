@@ -102,6 +102,30 @@ inline std::optional<V> ShardedTSUMap<K, V, H>::find_data(K k) const {
 }
 
 template <typename K, typename V, typename H>
+template <typename Cb>
+inline void ShardedTSUMap<K, V, H>::find_data_cb(K k, Cb cb) {
+  auto hash = hasher_(k);
+  this->try_run_cb(
+      hash,
+      +[](GeneralTSUMap<K, V, H> &map, std::size_t hash, K k) {
+        return map.find_data(hash, std::move(k));
+      },
+      std::move(cb), std::move(k));
+}
+
+template <typename K, typename V, typename H>
+template <typename Cb>
+inline void ShardedTSUMap<K, V, H>::insert_cb(K k, V v, Cb cb) {
+  auto hash = hasher_(k);
+  this->try_run_cb(
+      hash,
+      +[](GeneralTSUMap<K, V, H> &map, std::size_t hash, K k, V v) {
+        return map.insert(hash, std::move(k), std::move(v));
+      },
+      std::move(cb), std::move(k), std::move(v));
+}
+
+template <typename K, typename V, typename H>
 inline bool ShardedTSUMap<K, V, H>::erase(const K &k) {
   auto hash = hasher_(k);
   return this->run(

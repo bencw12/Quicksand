@@ -8,12 +8,12 @@ namespace social_network {
 
 class Initializer {
  public:
-  Initializer(nu::Proclet<BackEndService> backend);
+  Initializer(nu::Proclet<BackEndService> backend, bool compose);
   uint32_t init();
 
  private:
-  const std::string kFilePath =
-      "datasets/social-graph/soc-delicious/soc-delicious.mtx";
+  // datasets/social-graph/<SN_GRAPH>/<SN_GRAPH>.mtx
+  const std::string kDefaultGraph = "soc-delicious";
   constexpr static uint32_t kTextLen = 64;
   constexpr static uint32_t kUrlLen = 64;
   constexpr static uint32_t kMinNumPostsPerUser = 1;
@@ -22,8 +22,8 @@ class Initializer {
   constexpr static uint32_t kMaxNumUrlsPerText = 2;
   constexpr static uint32_t kMaxNumMediasPerText = 2;
   constexpr static uint32_t kConcurrency = 100;
-  constexpr static bool kEnableCompose = false;
   nu::Proclet<BackEndService> backend_;
+  bool compose_;  // give every user its initial posts
 };
 
 }  // namespace social_network

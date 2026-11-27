@@ -1,0 +1,9 @@
+V=61578415 E=1468364884
+P=2  src_mirrors=0.042E (offdiag 0.017E)  dst_mirrors=0.036E  max_block_src=22665148  blocks>64K=4/4 (1.000E)  part_edges[min,max]=730.6M,737.7M
+P=4  src_mirrors=0.067E (offdiag 0.044E)  dst_mirrors=0.056E  max_block_src=12282783  blocks>64K=16/16 (1.000E)  part_edges[min,max]=362.5M,369.7M
+P=8  src_mirrors=0.101E (offdiag 0.081E)  dst_mirrors=0.087E  max_block_src=6521073  blocks>64K=64/64 (1.000E)  part_edges[min,max]=175.3M,187.2M
+P=16  src_mirrors=0.148E (offdiag 0.130E)  dst_mirrors=0.133E  max_block_src=3261713  blocks>64K=256/256 (1.000E)  part_edges[min,max]=81.4M,93.8M
+P=32  src_mirrors=0.204E (offdiag 0.189E)  dst_mirrors=0.191E  max_block_src=1714146  blocks>64K=965/1024 (0.994E)  part_edges[min,max]=39.3M,47.0M
+P=64  src_mirrors=0.264E (offdiag 0.252E)  dst_mirrors=0.259E  max_block_src=852871  blocks>64K=2363/4096 (0.800E)  part_edges[min,max]=18.8M,23.5M
+P=128  src_mirrors=0.327E (offdiag 0.317E)  dst_mirrors=0.333E  max_block_src=461629  blocks>64K=906/16384 (0.129E)  part_edges[min,max]=8.3M,11.8M
+P=256  src_mirrors=0.391E (offdiag 0.382E)  dst_mirrors=0.411E  max_block_src=221917  blocks>64K=536/65536 (0.045E)  part_edges[min,max]=4.0M,5.9M

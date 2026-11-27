@@ -70,6 +70,10 @@ struct ProcletHeader {
   // Root object.
   void *root_obj;
 
+  // What the root object is, for logging: 'S' service shard (compute),
+  // 'D' data shard, 'M' shard mapping, 'O' anything else.
+  uint8_t kind;
+
   // Logical timer.
   Time time;
 

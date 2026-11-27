@@ -1,0 +1,8 @@
+CPU 14| <5> defaulting nicpci to 0000:17:00.0
+CPU 14| <5> cpu: detected 56 cores, 1 nodes
+CPU 14| <5> time: detected 1999 ticks / us
+[  0.000617] CPU 40| <5> sched: CPU configuration...
+	node 0: [0,28][1,29][2,30][3,31][4,32][5,33][6,34][7,35][8,36][9,37][10,38][11,39][12,40][13,41][14,42][15,43][16,44][17,45][18,46][19,47][20,48][21,49][22,50][23,51][24,52][25,53][26,54][27,55]
+[  0.000643] CPU 40| <5> sched: dataplane on 1, control on 0
+[  0.000648] CPU 40| <2> control: failed to map rx buffer area (File exists)
+[  0.000652] CPU 40| <2> Shared memory region is already mapped. Please close any running iokernels, and be sure to run scripts/setup_machine.sh to set proper sysctl parameters.

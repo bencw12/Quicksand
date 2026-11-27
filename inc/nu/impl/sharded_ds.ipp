@@ -606,6 +606,20 @@ inline RetT ShardedDataStructure<Container, LL>::compute_on(
 }
 
 template <GeneralContainerBased Container, BoolIntegral LL>
+template <typename RetT, typename Cb, typename... S0s, typename... S1s>
+inline void ShardedDataStructure<Container, LL>::try_run_cb(
+    Key k, RetT (*fn)(ContainerImpl &container, Key k, S0s...), Cb cb,
+    S1s &&...states) {
+  rw_lock_->reader_lock();
+  auto iter = --key_to_shards_.upper_bound(k);
+  auto shard = iter->second.shard;
+  rw_lock_->reader_unlock();
+  auto fn_addr = reinterpret_cast<uintptr_t>(fn);
+  shard.run_cb(&Shard::template try_run<RetT, S0s...>, std::move(cb), k,
+               fn_addr, std::forward<S1s>(states)...);
+}
+
+template <GeneralContainerBased Container, BoolIntegral LL>
 template <typename RetT, typename... S0s, typename... S1s>
 inline RetT ShardedDataStructure<Container, LL>::run(
     Key k, RetT (*fn)(ContainerImpl &container, Key k, S0s...),

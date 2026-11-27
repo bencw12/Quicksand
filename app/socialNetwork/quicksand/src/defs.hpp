@@ -1,6 +1,9 @@
 #pragma once
 
 #include <ext/pb_ds/assoc_container.hpp>
+#include <functional>
+#include <map>
+#include <utility>
 
 #define HOSTNAME "http://short-url/"
 // Custom Epoch (January 1, 2018 Midnight GMT = 2018-01-01T00:00:00Z)
@@ -101,6 +104,13 @@ public:
     return *this;
   }
 };
+
+// Hybrid mode: a timeline that holds its newest posts themselves, keyed by
+// (timestamp, post_id), newest first, so a read is served by the one shard
+// that owns the user.
+using PostTimeline = std::map<std::pair<int64_t, int64_t>, Post,
+                              std::greater<std::pair<int64_t, int64_t>>>;
+constexpr size_t kPostTimelineCap = 20;
 
 struct UserProfile {
   int64_t user_id;

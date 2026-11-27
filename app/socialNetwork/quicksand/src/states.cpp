@@ -4,8 +4,9 @@ namespace social_network {
 
 States::States() {}
 
-States make_states() {
+States make_states(bool hybrid) {
   States states;
+  states.hybrid = hybrid;
 
   states.username_to_userprofile_map =
       nu::make_sharded_ts_umap<std::string, UserProfile, StrHasher>();
@@ -23,6 +24,10 @@ States make_states() {
       nu::make_sharded_ts_umap<int64_t, std::set<int64_t>, I64Hasher>();
   states.userid_to_followees_map =
       nu::make_sharded_ts_umap<int64_t, std::set<int64_t>, I64Hasher>();
+  states.userid_to_usertimeline_posts =
+      nu::make_sharded_ts_umap<int64_t, PostTimeline, I64Hasher>();
+  states.userid_to_hometimeline_posts =
+      nu::make_sharded_ts_umap<int64_t, PostTimeline, I64Hasher>();
 
   return states;
 }

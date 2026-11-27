@@ -1,0 +1,97 @@
+<header class="bar">
+  <div class="bar-in">
+    <h1>Nu Migration Simulator</h1>
+    <div class="clock"><span id="clock">0 µs</span><span id="tickno" class="muted num">tick 0</span><span id="status" class="chip"></span></div>
+    <div class="grp" id="transport">
+      <button id="b-reset" title="Back to t = 0">Reset</button>
+      <button id="b-back" title="Undo the last step (replays from t = 0)">Back</button>
+      <button data-step="tick" title="One iokernel poll (→)">+1 tick</button>
+      <button data-step="100">+100 µs</button>
+      <button data-step="1000" title="Shift + →">+1 ms</button>
+      <button data-step="10000">+10 ms</button>
+      <label>jump <input id="jump-ms" type="number" min="0" step="any" value="50"> ms</label>
+      <button id="b-jump">Go</button>
+      <button id="b-next" class="primary" title="Run until something is logged (N)">Next event</button>
+      <button id="b-end" title="Run until nothing is left to react to (E)">Run to end</button>
+      <button id="b-play">Play</button>
+      <select id="play-speed" aria-label="Play speed">
+        <option value="10">1 tick / frame</option>
+        <option value="100" selected>100 µs / frame</option>
+        <option value="1000">1 ms / frame</option>
+        <option value="10000">10 ms / frame</option>
+      </select>
+    </div>
+    <div class="grp">
+      <label>scenario <select id="sel-scn"></select></label>
+      <label>policy <select id="sel-pol"></select></label>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="main">
+    <p id="about"></p>
+    <div id="summary" class="summary"></div>
+    <div id="shapes" class="legend shapes"></div>
+    <div id="cluster" class="cluster"></div>
+    <section class="panel">
+      <div class="panel-h"><h2>Outcome per application</h2></div>
+      <div class="scroll-x" id="outcome"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-h">
+        <h2>Migration decisions</h2>
+        <select id="sel-win" aria-label="Time window">
+          <option value="0">whole run</option>
+          <option value="100000">last 100 ms</option>
+          <option value="20000">last 20 ms</option>
+          <option value="2000">last 2 ms</option>
+        </select>
+        <div id="flows" class="legend"></div>
+      </div>
+      <h3>Each line is one proclet leaving its source (start) and arriving (end); bands are handler runs; "disk" is a checkpoint</h3>
+      <canvas id="ch-lanes"></canvas>
+      <div class="scroll-x rounds" id="rounds"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-h">
+        <h2>History on</h2>
+        <select id="sel-node" aria-label="Node"></select>
+        <div id="legend" class="legend"></div>
+      </div>
+      <h3>Cores granted</h3>
+      <canvas id="ch-cpu"></canvas>
+      <h3>Memory used (dashed line: low watermark)</h3>
+      <canvas id="ch-mem"></canvas>
+    </section>
+  </div>
+
+  <div class="side">
+    <div class="tabs" id="tabs">
+      <button data-tab="events" class="on">Events</button>
+      <button data-tab="inject">Change</button>
+      <button data-tab="setup">Setup</button>
+      <button data-tab="params">Constants</button>
+    </div>
+    <section class="panel" id="tab-events">
+      <div class="log" id="log"></div>
+    </section>
+    <section class="panel" id="tab-inject" hidden>
+      <h3>Change a workload</h3>
+      <div class="form" id="inject"></div>
+      <h3>Timeline</h3>
+      <ul class="tl" id="timeline"></ul>
+    </section>
+    <section class="panel" id="tab-setup" hidden>
+      <div class="row"><button id="b-apply" class="primary">Apply and restart</button><span id="dirty" class="dirty" hidden>unapplied edits</span></div>
+      <div class="form" id="setup"></div>
+      <h3>Scenario JSON</h3>
+      <textarea id="json" spellcheck="false" aria-label="Scenario JSON"></textarea>
+      <div class="row"><button id="b-json-load">Load JSON</button><button id="b-json-copy">Copy JSON</button><span id="json-msg" class="muted"></span></div>
+    </section>
+    <section class="panel" id="tab-params" hidden>
+      <div class="row"><button id="b-apply2" class="primary">Apply and restart</button><span id="dirty2" class="dirty" hidden>unapplied edits</span></div>
+      <div class="form" id="params"></div>
+    </section>
+  </div>
+</div>

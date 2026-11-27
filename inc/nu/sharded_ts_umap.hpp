@@ -64,6 +64,14 @@ class ShardedTSUMap
   bool erase(const K &k);
   template <typename K1, typename V1>
   void insert(K1 &&k, V1 &&v);
+  // Non-blocking forms (ShardedDataStructure::try_run_cb). @cb gets nullopt if
+  // the cached mapping was stale and nothing was done; call the blocking form
+  // then. find_data_cb: cb(std::optional<std::optional<V>>).
+  // insert_cb: cb(std::optional<std::size_t>).
+  template <typename Cb>
+  void find_data_cb(K k, Cb cb);
+  template <typename Cb>
+  void insert_cb(K k, V v, Cb cb);
 
  private:
   using Base = ShardedDataStructure<GeneralContainer<GeneralTSUMap<K, V, H>>,

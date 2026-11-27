@@ -1,0 +1,41 @@
+CPU 42| <5> cpu: detected 56 cores, 1 nodes
+CPU 42| <5> time: detected 1999 ticks / us
+[  0.000566] CPU 42| <5> loading configuration from '.conf_1415509'
+kthread 0: tid 1415509
+kthread 1: tid 1415557
+kthread 2: tid 1415558
+kthread 3: tid 1415559
+running with lpid = 1
+V=61578415 E=1468364884 P=2 threads/part=4 servers=2
+load+build 2.23846 s
+T_ITER_START 1794590768.973727
+iter   0  err 1.059  time 1.0896 s  [per-part compute avg 0.9149 max 0.9800 wait 0.0435]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   1  err 0.31889  time 1.0205 s  [per-part compute avg 0.9147 max 0.9794 wait 0.0410]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   2  err 0.118192  time 1.0195 s  [per-part compute avg 0.9152 max 0.9798 wait 0.0377]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   3  err 0.0475691  time 1.0219 s  [per-part compute avg 0.9148 max 0.9797 wait 0.0411]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   4  err 0.0231869  time 1.0197 s  [per-part compute avg 0.9156 max 0.9803 wait 0.0380]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   5  err 0.0121101  time 1.0211 s  [per-part compute avg 0.9149 max 0.9799 wait 0.0408]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   6  err 0.00682392  time 1.0188 s  [per-part compute avg 0.9153 max 0.9801 wait 0.0382]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   7  err 0.00399959  time 1.0147 s  [per-part compute avg 0.9107 max 0.9717 wait 0.0418]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   8  err 0.00251248  time 1.0083 s  [per-part compute avg 0.9105 max 0.9708 wait 0.0359]  remote 246.3 MB  local 0.0 MB  calls 59
+iter   9  err 0.00167243  time 1.0138 s  [per-part compute avg 0.9111 max 0.9707 wait 0.0418]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  10  err 0.00120584  time 1.0080 s  [per-part compute avg 0.9104 max 0.9703 wait 0.0361]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  11  err 0.000914756  time 1.0118 s  [per-part compute avg 0.9104 max 0.9708 wait 0.0397]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  12  err 0.000710816  time 1.0131 s  [per-part compute avg 0.9111 max 0.9718 wait 0.0397]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  13  err 0.000555471  time 1.0120 s  [per-part compute avg 0.9103 max 0.9706 wait 0.0406]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  14  err 0.000434845  time 1.0122 s  [per-part compute avg 0.9118 max 0.9728 wait 0.0389]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  15  err 0.000340656  time 1.0127 s  [per-part compute avg 0.9106 max 0.9714 wait 0.0406]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  16  err 0.000266956  time 1.0093 s  [per-part compute avg 0.9107 max 0.9708 wait 0.0384]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  17  err 0.000209233  time 1.0143 s  [per-part compute avg 0.9112 max 0.9724 wait 0.0418]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  18  err 0.000164002  time 1.0126 s  [per-part compute avg 0.9110 max 0.9713 wait 0.0412]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  19  err 0.000128552  time 1.0123 s  [per-part compute avg 0.9104 max 0.9708 wait 0.0410]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  20  err 0.000100766  time 1.0136 s  [per-part compute avg 0.9109 max 0.9713 wait 0.0404]  remote 246.3 MB  local 0.0 MB  calls 59
+iter  21  err 7.89889e-05  time 0.9711 s  [per-part compute avg 0.9107 max 0.9711 wait 0.0000]  remote 0.0 MB  local 0.0 MB  calls 0
+T_ITER_END 1794590791.325264
+DONE mode=replicated iters=22 total=22.351 s per_iter=1.0160 s sum=0.669513 state=7.35 GB
+  top 813286 0.00022839176
+  top 14224719 0.00018166014
+  top 15131310 0.00015346216
+  top 31567254 0.00013534562
+  top 16409683 0.00012899774
+wrote /home/bcwh/git/Quicksand/app/pagerank/results/scores/replicated_2m.bin

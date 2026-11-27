@@ -129,10 +129,11 @@ std::optional<std::pair<lpid_t, VAddrRange>> Controller::register_node(
   }
 
   if (main) {
-    auto [_, success] = proclet_id_to_ip_.emplace(kMainProcletHeapVAddr, ip);
-    if (!success) {
+    auto &main_ip = lpid_to_info_[lpid].main_ip;
+    if (main_ip) {
       return std::nullopt;
     }
+    main_ip = ip;
   }
 
   return std::make_pair(lpid, stack_cluster);
@@ -233,8 +234,13 @@ void Controller::destroy_proclet(VAddrRange proclet_segment) {
   proclet_id_to_ip_.erase(iter);
 }
 
-NodeIP Controller::resolve_proclet(ProcletID id) {
+NodeIP Controller::resolve_proclet(lpid_t lpid, ProcletID id) {
   ScopedLock lock(&mutex_);
+
+  if (id == kMainProcletHeapVAddr) {
+    auto info_iter = lpid_to_info_.find(lpid);
+    return info_iter != lpid_to_info_.end() ? info_iter->second.main_ip : 0;
+  }
 
   auto iter = proclet_id_to_ip_.find(id);
   return iter != proclet_id_to_ip_.end() ? iter->second : 0;
@@ -242,7 +248,7 @@ NodeIP Controller::resolve_proclet(ProcletID id) {
 
 NodeIP Controller::select_node_for_proclet(lpid_t lpid, NodeIP ip_hint,
                                            const ProcletHeapSegment &segment) {
-  auto &[node_statuses, rr_iter, _] = lpid_to_info_[lpid];
+  auto &[node_statuses, rr_iter, _, _main_ip] = lpid_to_info_[lpid];
   BUG_ON(node_statuses.empty());
 
   if (ip_hint) {
@@ -274,7 +280,7 @@ std::pair<NodeIP, Resource> Controller::acquire_migration_dest(
     Resource resource) {
   ScopedLock lock(&mutex_);
 
-  auto &[node_statuses, rr_iter, destroying] = lpid_to_info_[lpid];
+  auto &[node_statuses, rr_iter, destroying, _main_ip] = lpid_to_info_[lpid];
   if (unlikely(destroying)) {
     return std::make_pair(0, Resource{});
   }
@@ -346,8 +352,14 @@ void Controller::release_node(lpid_t lpid, NodeIP ip) {
   iter->second.cv.signal();
 }
 
-void Controller::update_location(ProcletID id, NodeIP proclet_srv_ip) {
+void Controller::update_location(lpid_t lpid, ProcletID id,
+                                 NodeIP proclet_srv_ip) {
   ScopedLock lock(&mutex_);
+
+  if (id == kMainProcletHeapVAddr) {
+    lpid_to_info_[lpid].main_ip = proclet_srv_ip;
+    return;
+  }
 
   auto iter = proclet_id_to_ip_.find(id);
   BUG_ON(iter == proclet_id_to_ip_.end());

@@ -28,13 +28,16 @@ ControllerServer::ControllerServer()
   if constexpr (kEnableLogging) {
     logging_thread_ = rt::Thread([&] {
       std::cout
-          << "time_us register_node allocate_proclet destroy_proclet"
-             "resolve_proclet acquire_migration_dest acquire_node release_node"
+          << "wall_us time_us register_node allocate_proclet destroy_proclet "
+             "resolve_proclet acquire_migration_dest acquire_node release_node "
              "update_location report_free_resource destroy_ip"
           << std::endl;
       while (!rt::access_once(done_)) {
         timer_sleep(kPrintIntervalUs);
-        std::cout << microtime() << " " << num_register_node_ << " "
+        timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        std::cout << ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000 << " "
+                  << microtime() << " " << num_register_node_ << " "
                   << num_allocate_proclet_ << " " << num_destroy_proclet_ << " "
                   << num_resolve_proclet_ << " " << num_acquire_migration_dest_
                   << " " << num_acquire_node_ << " " << num_release_node_ << " "
@@ -181,7 +184,7 @@ std::unique_ptr<RPCRespResolveProclet> ControllerServer::handle_resolve_proclet(
   }
 
   auto resp = std::make_unique_for_overwrite<RPCRespResolveProclet>();
-  resp->ip = ctrl_.resolve_proclet(req.id);
+  resp->ip = ctrl_.resolve_proclet(req.lpid, req.id);
   return resp;
 }
 
@@ -190,7 +193,7 @@ void ControllerServer::handle_update_location(const RPCReqUpdateLocation &req) {
     num_update_location_++;
   }
 
-  ctrl_.update_location(req.id, req.proclet_srv_ip);
+  ctrl_.update_location(req.lpid, req.id, req.proclet_srv_ip);
 }
 
 RPCRespAcquireMigrationDest ControllerServer::handle_acquire_migration_dest(

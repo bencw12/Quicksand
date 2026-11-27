@@ -3,9 +3,13 @@
 #include <sync.h>
 #include <thread.h>
 
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <type_traits>
+#include <unistd.h>
 
 #include "nu/commons.hpp"
 #include "nu/ctrl_client.hpp"
@@ -13,8 +17,15 @@
 #include "nu/runtime.hpp"
 #include "nu/utils/caladan.hpp"
 #include "nu/utils/cpu_load.hpp"
+#include "nu/utils/rpc.hpp"
 
-constexpr static bool kEnableLogging = false;
+constexpr static bool kEnableLogging = true;
+
+static uint64_t realtime_us() {
+  timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
+}
 
 namespace nu {
 
@@ -28,6 +39,10 @@ PressureHandler::PressureHandler()
       update_sorted_proclets();
     }
   });
+
+  if (auto *path = getenv("NU_PROCLET_LOG")) {
+    census_th_ = rt::Thread([&, path] { census(path); });
+  }
 
   flush_th_ = rt::Thread([&] {
     while (!rt::access_once(done_)) {
@@ -44,9 +59,77 @@ PressureHandler::~PressureHandler() {
   mb();
   update_th_.Join();
   flush_th_.Join();
+  if (census_th_.Joinable()) {
+    census_th_.Join();
+  }
   while (
       unlikely(rt::access_once(resource_pressure_info->status) == HANDLING)) {
     rt::Yield();
+  }
+}
+
+// Every 500 ms: wall-clock us, then for each kind (S D M O) the number of
+// present proclets, their memory (MB) and their summed CPU load (cores).
+// With NU_PROCLET_DUMP=<path> also one line per present proclet each time:
+// wall_us addr kind mem_bytes cpu_load.
+void PressureHandler::census(const char *path) {
+  constexpr static char kKinds[] = {'S', 'D', 'M', 'O'};
+  std::ofstream ofs(path);
+  ofs << "# wall_us then count mem_mb cpu_load for kinds S D M O" << std::endl;
+  std::ofstream rpc_ofs;
+  if (auto *rpc_path = getenv("NU_RPC_LOG")) {
+    rpc_ofs.open(rpc_path);
+    rpc_ofs << "# wall_us sends reqs yields no_wait batch_full timeout_reqs "
+               "timeout_empty"
+            << std::endl;
+  }
+  std::ofstream dump_ofs;
+  if (auto *dump_path = getenv("NU_PROCLET_DUMP")) {
+    dump_ofs.open(dump_path);
+    dump_ofs << "# wall_us addr kind mem_bytes cpu_load" << std::endl;
+  }
+  while (!rt::access_once(done_)) {
+    timer_sleep(500 * 1000);
+    auto dump_us = realtime_us();
+    if (rpc_ofs.is_open()) {
+      auto s = rpc_internal::RPCFlow::send_stats();
+      rpc_ofs << realtime_us() << ' ' << s.sends << ' ' << s.reqs << ' '
+              << s.yields << ' ' << s.no_wait << ' ' << s.batch_full << ' '
+              << s.timeout_reqs << ' ' << s.timeout_empty << std::endl;
+    }
+    uint64_t cnt[4] = {}, mem[4] = {};
+    float cpu[4] = {};
+    for (auto *base : get_runtime()->proclet_manager()->get_all_proclets()) {
+      auto info = get_runtime()->proclet_manager()->get_proclet_info(
+          reinterpret_cast<ProcletHeader *>(base),
+          std::function([](const ProcletHeader *header) {
+            return std::make_tuple(header->kind, header->total_mem_size(),
+                                   header->cpu_load.get_load());
+          }));
+      if (!info) {
+        continue;
+      }
+      auto [kind, mem_size, cpu_load] = *info;
+      auto i = std::find(kKinds, kKinds + 4, kind) - kKinds;
+      if (i == 4) {
+        i = 3;
+      }
+      cnt[i]++;
+      mem[i] += mem_size;
+      cpu[i] += cpu_load;
+      if (dump_ofs.is_open()) {
+        dump_ofs << dump_us << ' ' << base << ' ' << kind << ' ' << mem_size
+                 << ' ' << cpu_load << '\n';
+      }
+    }
+    if (dump_ofs.is_open()) {
+      dump_ofs.flush();
+    }
+    ofs << realtime_us();
+    for (int i = 0; i < 4; i++) {
+      ofs << " " << cnt[i] << " " << mem[i] / (1 << 20) << " " << cpu[i];
+    }
+    ofs << std::endl;
   }
 }
 
@@ -125,10 +208,12 @@ void PressureHandler::__main_handler() {
 
   while (has_pressure()) {
     if constexpr (kEnableLogging) {
-      std::cout << "Detect pressure = { .mem_mbs = "
+      std::cout << realtime_us() << " Detect pressure = { .mem_mbs = "
                 << rt::RuntimeToReleaseMemMbs()
-                << ", .cpu_pressure = " << rt::RuntimeCpuPressure() << " }."
-                << std::endl;
+                << ", .cpu_pressure = " << rt::RuntimeCpuPressure() << " }"
+                << " on tid " << gettid() << ", reserved kthreads ran "
+                << runtime_lent_handler_runs() << " handlers and "
+                << runtime_lent_other_runs() << " others so far." << std::endl;
     }
 
     auto min_num_proclets =
@@ -138,7 +223,11 @@ void PressureHandler::__main_handler() {
     if (likely(!picked_tasks.empty())) {
       auto num_migrated = get_runtime()->migrator()->migrate(picked_tasks);
       if constexpr (kEnableLogging) {
-        std::cout << "Migrate " << num_migrated << " proclets." << std::endl;
+        std::cout << realtime_us() << " Migrate " << num_migrated
+                  << " proclets (picked " << picked_tasks.size() << ")"
+                  << " on tid " << gettid() << ", reserved kthreads ran "
+                << runtime_lent_handler_runs() << " handlers and "
+                << runtime_lent_other_runs() << " others so far." << std::endl;
       }
       if (unlikely(num_migrated != picked_tasks.size())) {
         break;
@@ -203,8 +292,23 @@ void PressureHandler::dispatch_aux_pause_task(uint32_t handler_id) {
 }
 
 void PressureHandler::__aux_handler(AuxHandlerState *state) {
+  // With logging, the OS threads (kthreads) this handler ran on, sampled.
+  pid_t tids[8];
+  uint32_t num_tids = 0, iters = 0, tasks = 0;
+  auto sample_tid = [&] {
+    auto tid = gettid();
+    for (uint32_t i = 0; i < num_tids; i++) {
+      if (tids[i] == tid) return;
+    }
+    if (num_tids < 8) tids[num_tids++] = tid;
+  };
+  if constexpr (kEnableLogging) sample_tid();
+
   // Serve tasks.
   while (!rt::access_once(state->done)) {
+    if constexpr (kEnableLogging) {
+      if ((++iters & 1023) == 0) sample_tid();
+    }
     if (unlikely(load_acquire(&state->task_pending))) {
       if (state->pause) {
         pause_migrating_ths_aux();
@@ -216,8 +320,17 @@ void PressureHandler::__aux_handler(AuxHandlerState *state) {
                              /* poll = */ true) < 0);
       }
       store_release(&state->task_pending, false);
+      tasks++;
     }
     get_runtime()->caladan()->unblock_and_relax();
+  }
+  if constexpr (kEnableLogging) {
+    if (tasks) {
+      std::cout << realtime_us() << " Aux handler " << (state - aux_handler_states_)
+                << ": " << tasks << " tasks, ran on tids";
+      for (uint32_t i = 0; i < num_tids; i++) std::cout << " " << tids[i];
+      std::cout << "." << std::endl;
+    }
   }
   state->conn.release();
   // Prepare for the next start.

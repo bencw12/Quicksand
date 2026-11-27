@@ -1,0 +1,21 @@
+1795100014453398 start mops=1 step_at_s=0 step_mops=0 k=26 be_t=26 mix=65,35,0,0 phases=none:12,spin:14,none:8,scan:14,none:8,set:14,none:6
+1795100067702334 graph_loaded
+1795100068010256 go
+1795100069113047 phase none start
+1795100081115859 phase none end
+1795100081117609 phase spin start
+1795100095160763 phase spin end
+1795100095162544 phase none start
+1795100103165184 phase none end
+1795100103166833 phase scan start
+1795100117227764 phase scan end
+1795100117229570 phase none start
+1795100125232108 phase none end
+1795100125233841 phase set start
+1795100139288808 phase set end
+1795100139290702 phase none start
+1795100145293403 phase none end
+1795100170393162 client_done
+1795100174953463 finished
+client: 1.00001 21 19 30 34 61 111
+/home/bcwh/git/Quicksand/exp/social_net/bw/logs/20261119-145331

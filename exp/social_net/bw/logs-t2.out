@@ -1,0 +1,10 @@
+1795097291003031 start mops=0.5 step_at_s=0 step_mops=0 k=26 be_t=26 mix=65,35,0,0 phases=none:10
+1795097344230892 graph_loaded
+1795097344798232 go
+1795097345901153 phase none start
+1795097355903959 phase none end
+1795097386163873 client did not finish
+1795097386165780 client_done
+1795097389642224 finished
+client: 
+/home/bcwh/git/Quicksand/exp/social_net/bw/logs/20261119-140808

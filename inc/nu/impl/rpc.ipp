@@ -29,6 +29,30 @@ class RPCServerWorker {
   bool close_;
   Counter &counter_;
   rt::ThreadWaker wake_sender_;
+  // Admission (NU_RPC_MAX_INFLIGHT): requests of this connection that have
+  // not been answered, and the receiver waiting for one of them to be.
+  rt::ThreadWaker wake_receiver_;
+  unsigned int inflight_ = 0;
+  static const unsigned int max_inflight_;
+  void AdmitOne();
+  // Worker pool (NU_RPC_POOL), see rpc.cpp.
+  struct Job {
+    std::unique_ptr<std::byte[]> buf;
+    std::size_t len;
+    std::size_t completion_data;
+  };
+  std::deque<Job> jobs_;
+  std::vector<rt::ThreadWaker *> idle_;
+  unsigned int workers_ = 0;
+  void Dispatch(Job &&job);
+  void WorkerLoop();
+
+ public:
+  // The pool worker that was running a request has left this node with a
+  // migrating proclet and will not come back for another.
+  void WorkerLost();
+
+ private:
   std::vector<completion> completions_;
   float credits_;
   unsigned int demand_;
@@ -41,6 +65,10 @@ inline void RPCServerWorker::Return(RPCReturnCode rc, RPCReturnBuffer &&buf,
   rt::SpinGuard guard(&lock_);
   completions_.emplace_back(rc, std::move(buf), completion_data);
   wake_sender_.Wake();
+  // Counted here, not when the handler's thread ends: a handler that migrates
+  // with its proclet never returns on this node, but its reply does come
+  // back through here.
+  if (inflight_ && inflight_-- == max_inflight_) wake_receiver_.Wake();
 }
 
 inline void RPCFlow::Call(std::span<const std::byte> src, RPCCompletion *c) {
@@ -63,6 +91,10 @@ inline void RPCReturner::Return(RPCReturnCode rc,
                      completion_data_);
 }
 
+inline void RPCReturner::WorkerMigrated() {
+  reinterpret_cast<rpc_internal::RPCServerWorker *>(rpc_server_)->WorkerLost();
+}
+
 inline void RPCReturner::Return(RPCReturnCode rc) {
   auto rpc_server =
       reinterpret_cast<rpc_internal::RPCServerWorker *>(rpc_server_);
@@ -76,12 +108,21 @@ inline RPCReturnCode RPCClient::Call(std::span<const std::byte> args,
     rt::Preempt p;
     if (!p.IsHeld()) {
       rt::PreemptGuardAndPark guard(&p);
-      flows_[p.get_cpu()]->Call(args, &completion);
+      pick_flow(p.get_cpu())->Call(args, &completion);
     } else {
-      flows_[p.get_cpu()]->Call(args, &completion);
+      pick_flow(p.get_cpu())->Call(args, &completion);
     }
   }
   return completion.get_return_code();
+}
+
+inline void RPCClient::CallAsync(std::span<const std::byte> args,
+                                 rpc_internal::RPCCompletion *completion) {
+  rt::Preempt p;
+  bool held = p.IsHeld();
+  if (!held) p.Lock();
+  pick_flow(p.get_cpu())->Call(args, completion);
+  if (!held) p.Unlock();
 }
 
 inline RPCReturnCode RPCClient::Call(std::span<const std::byte> args,
@@ -91,9 +132,9 @@ inline RPCReturnCode RPCClient::Call(std::span<const std::byte> args,
     rt::Preempt p;
     if (!p.IsHeld()) {
       rt::PreemptGuardAndPark guard(&p);
-      flows_[p.get_cpu()]->Call(args, &completion);
+      pick_flow(p.get_cpu())->Call(args, &completion);
     } else {
-      flows_[p.get_cpu()]->Call(args, &completion);
+      pick_flow(p.get_cpu())->Call(args, &completion);
     }
   }
   return completion.get_return_code();

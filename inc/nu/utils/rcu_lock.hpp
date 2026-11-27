@@ -20,7 +20,10 @@ class RCULock {
   void reader_unlock();
   uint32_t reader_lock(const Caladan::PreemptGuard &g);
   void reader_unlock(const Caladan::PreemptGuard &g);
-  bool writer_sync(bool poll = false, uint64_t timeout_us = 0);
+  // With nowait, fails immediately if any reader is present instead of waiting
+  // for (and, with poll, prioritizing) the readers.
+  bool writer_sync(bool poll = false, uint64_t timeout_us = 0,
+                   bool nowait = false);
 
  private:
   struct alignas(kCacheLineBytes) AlignedCnt {
@@ -37,7 +40,7 @@ class RCULock {
   Mutex mutex_;
   AlignedCnt aligned_cnts_[2][kNumCores];
 
-  bool flip_and_wait(bool poll, uint64_t deaedline_us);
+  bool flip_and_wait(bool poll, uint64_t deaedline_us, bool nowait);
 };
 }  // namespace nu
 

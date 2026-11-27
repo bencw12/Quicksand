@@ -1,4 +1,7 @@
 #include <dlfcn.h>
+extern "C" {
+#include <base/log.h>
+}
 
 #include "nu/commons.hpp"
 #include "nu/runtime.hpp"
@@ -55,6 +58,13 @@ static inline void *__new(std::size_t size) {
 
 void *operator new(std::size_t size) throw() {
   auto *ptr = __new(size);
+  if (unlikely(size && !ptr)) {
+    auto *slab = nu::Caladan::thread_self()
+                     ? nu::get_runtime()->caladan()->thread_get_proclet_slab()
+                     : nullptr;
+    log_err("operator new: %lu bytes failed (%s heap)", size,
+            slab ? "proclet" : "runtime");
+  }
   BUG_ON(size && !ptr);
   return ptr;
 }

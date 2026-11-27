@@ -112,6 +112,15 @@ class ShardedDataStructure {
   template <typename RetT, typename... S0s, typename... S1s>
   RetT run(Key k, RetT (*fn)(ContainerImpl &container, Key k, S0s...),
            S1s &&...states);
+  // run() without blocking and without retrying: looks @k up in the cached
+  // mapping and calls its shard through Proclet::run_cb. @cb gets
+  // std::optional<RetT> (bool if RetT is void); nullopt (false) means the
+  // shard no longer owns @k, i.e. the cached mapping is stale, and nothing was
+  // executed: the caller should fall back to the blocking run(), which
+  // refreshes the mapping.
+  template <typename RetT, typename Cb, typename... S0s, typename... S1s>
+  void try_run_cb(Key k, RetT (*fn)(ContainerImpl &container, Key k, S0s...),
+                  Cb cb, S1s &&...states);
   template <class Archive>
   void save(Archive &ar) const;
   template <class Archive>

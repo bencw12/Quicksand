@@ -77,6 +77,7 @@ void ControllerClient::destroy_proclet(VAddrRange heap_segment) {
 
 NodeIP ControllerClient::resolve_proclet(ProcletID id) {
   RPCReqResolveProclet req;
+  req.lpid = lpid_;
   req.id = id;
   RPCReturnBuffer return_buf;
   BUG_ON(rpc_client_->Call(to_span(req), &return_buf) != kOk);
@@ -125,6 +126,7 @@ void ControllerClient::update_location(ProcletID id, NodeIP proclet_srv_ip) {
   rt::SpinGuard g(&spin_);
 
   RPCReqUpdateLocation req;
+  req.lpid = lpid_;
   req.id = id;
   req.proclet_srv_ip = proclet_srv_ip;
   BUG_ON(tcp_conn_->WriteFull(&req, sizeof(req), /* nt = */ false,

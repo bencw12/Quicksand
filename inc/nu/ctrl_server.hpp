@@ -53,6 +53,7 @@ struct RPCReqDestroyProclet {
 
 struct RPCReqResolveProclet {
   RPCReqType rpc_type = kResolveProclet;
+  lpid_t lpid;
   ProcletID id;
 } __attribute__((packed));
 
@@ -62,6 +63,7 @@ struct RPCRespResolveProclet {
 
 struct RPCReqUpdateLocation {
   RPCReqType rpc_type = kUpdateLocation;
+  lpid_t lpid;
   ProcletID id;
   NodeIP proclet_srv_ip;
 } __attribute__((packed));
@@ -110,8 +112,8 @@ struct RPCReqDestroyLP {
 
 class ControllerServer {
  public:
-  constexpr static bool kEnableLogging = false;
-  constexpr static uint64_t kPrintIntervalUs = kOneSecond;
+  constexpr static bool kEnableLogging = true;
+  constexpr static uint64_t kPrintIntervalUs = 100 * 1000;
   constexpr static uint32_t kTCPListenBackLog = 64;
   constexpr static uint32_t kPort = 2828;
 

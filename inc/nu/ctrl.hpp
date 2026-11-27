@@ -53,6 +53,9 @@ struct LPInfo {
   std::map<NodeIP, NodeStatus> node_statuses;
   std::map<NodeIP, NodeStatus>::iterator rr_iter;
   bool destroying;
+  // Every logical process has a main proclet at the same fixed address, so
+  // its location is kept per process rather than in proclet_id_to_ip_.
+  NodeIP main_ip = 0;
 
   LPInfo();
 };
@@ -74,14 +77,14 @@ class Controller {
   std::optional<std::pair<ProcletID, NodeIP>> allocate_proclet(
       uint64_t capacity, lpid_t lpid, NodeIP ip_hint);
   void destroy_proclet(VAddrRange heap_segment);
-  NodeIP resolve_proclet(ProcletID id);
+  NodeIP resolve_proclet(lpid_t lpid, ProcletID id);
   std::pair<NodeIP, Resource> acquire_migration_dest(lpid_t lpid,
                                                      NodeIP requestor_ip,
                                                      bool has_mem_pressure,
                                                      Resource resource);
   bool acquire_node(lpid_t lpid, NodeIP ip);
   void release_node(lpid_t lpid, NodeIP ip);
-  void update_location(ProcletID id, NodeIP proclet_srv_ip);
+  void update_location(lpid_t lpid, ProcletID id, NodeIP proclet_srv_ip);
   std::vector<std::pair<NodeIP, Resource>> report_free_resource(
       lpid_t lpid, NodeIP ip, Resource free_resource);
 

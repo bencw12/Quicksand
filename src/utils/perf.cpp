@@ -27,18 +27,26 @@ void Perf::reset() {
 void Perf::gen_reqs(
     std::vector<PerfRequestWithTime> *all_reqs,
     const std::vector<std::unique_ptr<PerfThreadState>> &thread_states,
-    uint32_t num_threads, double target_mops, uint64_t duration_us) {
+    uint32_t num_threads, double target_mops, uint64_t duration_us,
+    std::vector<std::pair<uint64_t, double>> rate_steps) {
   std::vector<nu::Thread> threads;
 
   for (uint32_t i = 0; i < num_threads; i++) {
     threads.emplace_back(
-        [&, &reqs = all_reqs[i], thread_state = thread_states[i].get()] {
+        [&, &reqs = all_reqs[i], thread_state = thread_states[i].get(),
+         &steps = rate_steps]() {
           std::random_device rd;
           std::mt19937 gen(rd());
           std::exponential_distribution<double> d(target_mops / num_threads);
           uint64_t cur_us = 0;
+          size_t next_step = 0;
 
           while (cur_us < duration_us) {
+            if (next_step < steps.size() && cur_us >= steps[next_step].first) {
+              d = std::exponential_distribution<double>(
+                  steps[next_step].second / num_threads);
+              next_step++;
+            }
             auto interval = std::max(1l, std::lround(d(gen)));
             PerfRequestWithTime req_with_time;
             req_with_time.start_us = cur_us;
@@ -125,7 +133,8 @@ void Perf::run_multi_clients(std::span<const netaddr> client_addrs,
   std::vector<PerfRequestWithTime> all_warmup_reqs[num_threads];
   std::vector<PerfRequestWithTime> all_perf_reqs[num_threads];
   gen_reqs(all_warmup_reqs, thread_states, num_threads, target_mops, warmup_us);
-  gen_reqs(all_perf_reqs, thread_states, num_threads, target_mops, duration_us);
+  gen_reqs(all_perf_reqs, thread_states, num_threads, target_mops, duration_us,
+           rate_steps_);
   benchmark(all_warmup_reqs, thread_states, num_threads, std::nullopt);
   tcp_barrier(client_addrs);
   traces_ = move(
@@ -245,5 +254,9 @@ std::vector<Trace> Perf::get_timeseries_nth_lats(uint64_t interval_us,
 double Perf::get_real_mops() const { return real_mops_; }
 
 const std::vector<Trace> &Perf::get_traces() const { return traces_; }
+
+void Perf::add_rate_step(uint64_t at_us, double target_mops) {
+  rate_steps_.emplace_back(at_us, target_mops);
+}
 
 }  // namespace nu

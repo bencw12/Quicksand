@@ -1,0 +1,8 @@
+CPU 28| <5> cpu: detected 56 cores, 1 nodes
+CPU 28| <5> time: detected 1999 ticks / us
+[  0.000597] CPU 28| <5> loading configuration from '.conf_915501'
+kthread 0: tid 915501
+kthread 1: tid 915543
+kthread 2: tid 915542
+kthread 3: tid 915544
+running with lpid = 1

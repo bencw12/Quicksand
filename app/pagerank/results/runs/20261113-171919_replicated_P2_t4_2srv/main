@@ -1,0 +1,14 @@
+CPU 55| <5> cpu: detected 56 cores, 1 nodes
+CPU 55| <5> time: detected 1999 ticks / us
+[  0.000642] CPU 55| <5> loading configuration from '.conf_1395588'
+kthread 0: tid 1395588
+kthread 1: tid 1395646
+kthread 2: tid 1395647
+kthread 3: tid 1395648
+[  0.349035] CPU 03| <0> FATAL: src/ctrl_client.cpp:26 ASSERTION '!optional' FAILED IN 'ControllerClient'
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x47868f]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x480100]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x412518]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x45561b]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x45f71b]
+/home/bcwh/git/Quicksand/app/pagerank/quicksand/pagerank[0x46a090]

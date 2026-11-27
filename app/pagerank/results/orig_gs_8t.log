@@ -1,0 +1,92 @@
+Read Time:           5.90521
+Graph has 61578415 nodes and 1468364884 directed edges for degree: 23
+    0                0.98428
+    1                0.19968
+    2                0.06191
+    3                0.02873
+    4                0.01751
+    5                0.01187
+    6                0.00834
+    7                0.00593
+    8                0.00424
+    9                0.00303
+   10                0.00218
+   11                0.00156
+   12                0.00112
+   13                0.00081
+   14                0.00058
+   15                0.00042
+   16                0.00030
+   17                0.00022
+   18                0.00016
+   19                0.00011
+   20                0.00008
+Trial Time:          18.31745
+    0                0.98428
+    1                0.19967
+    2                0.06191
+    3                0.02873
+    4                0.01751
+    5                0.01187
+    6                0.00834
+    7                0.00593
+    8                0.00424
+    9                0.00303
+   10                0.00218
+   11                0.00156
+   12                0.00112
+   13                0.00081
+   14                0.00058
+   15                0.00042
+   16                0.00030
+   17                0.00022
+   18                0.00016
+   19                0.00011
+   20                0.00008
+Trial Time:          18.34988
+    0                0.98427
+    1                0.19967
+    2                0.06191
+    3                0.02873
+    4                0.01751
+    5                0.01187
+    6                0.00834
+    7                0.00593
+    8                0.00424
+    9                0.00303
+   10                0.00218
+   11                0.00156
+   12                0.00112
+   13                0.00081
+   14                0.00058
+   15                0.00042
+   16                0.00030
+   17                0.00022
+   18                0.00016
+   19                0.00011
+   20                0.00008
+Trial Time:          18.28522
+Average Time:        18.31752
+	Command being timed: "/home/bcwh/git/be-app/gapbs/pr -f /home/bcwh/git/be-app/gapbs/benchmark/graphs/twitter.sg -i1000 -t1e-4 -n3 -l"
+	User time (seconds): 439.12
+	System time (seconds): 7.21
+	Percent of CPU this job got: 727%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:01.32
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 12918344
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 3589707
+	Voluntary context switches: 37
+	Involuntary context switches: 752
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 16
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

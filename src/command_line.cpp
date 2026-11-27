@@ -2,6 +2,7 @@
 #include <sched.h>
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include <iostream>
 
 extern "C" {
@@ -145,10 +146,16 @@ void write_options_to_file(std::string path, const AllOptionsDesc &desc) {
 }
 
 void write_options_to_file(std::string path, const CaladanOptionsDesc &desc) {
-  constexpr auto kMTU = 9000;
+  // NU_MTU overrides the 9000-byte default: every runtime that exchanges
+  // messages must use an MTU the NIC ports between them actually carry.
+  const char *mtu_env = getenv("NU_MTU");
+  const auto kMTU = mtu_env ? atoi(mtu_env) : 9000;
   constexpr auto kQDelayUs = 10;
   constexpr auto kLogLevel = 0;
-  constexpr auto kPriority = "be";
+  // NU_PRIORITY=lc makes this runtime latency-critical for the IOKernel
+  // (it preempts best-effort runtimes); the default stays best-effort.
+  const char *priority = getenv("NU_PRIORITY");
+  const std::string kPriority = priority ? priority : "be";
 
   std::ofstream ofs(path);
   ofs << "host_addr " << desc.ip << std::endl;
@@ -161,6 +168,28 @@ void write_options_to_file(std::string path, const CaladanOptionsDesc &desc) {
   ofs << "runtime_priority " << kPriority << std::endl;
   ofs << "runtime_qdelay_us " << kQDelayUs << std::endl;
   ofs << "enable_directpath 1" << std::endl;
+  // Several runtimes on one machine cannot resolve each other with ARP (a
+  // broadcast sent on the port is not delivered back to it). NU_LOCAL_PEERS
+  // lists the IPs of all runtimes sharing the machine, comma separated; each
+  // then takes a MAC derived from its IP and gets static ARP entries for the
+  // others.
+  if (auto *peers = getenv("NU_LOCAL_PEERS")) {
+    auto mac_of = [](const std::string &ip) {
+      unsigned a = 0, b = 0, c = 0, d = 0;
+      sscanf(ip.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d);
+      char buf[32];
+      snprintf(buf, sizeof(buf), "02:00:%02x:%02x:%02x:%02x", a, b, c, d);
+      return std::string(buf);
+    };
+    ofs << "host_mac " << mac_of(desc.ip) << std::endl;
+    std::stringstream ss(peers);
+    std::string ip;
+    while (std::getline(ss, ip, ',')) {
+      if (!ip.empty() && ip != desc.ip) {
+        ofs << "static_arp " << ip << " " << mac_of(ip) << std::endl;
+      }
+    }
+  }
   ofs << "log_level " << kLogLevel << std::endl;
 }
 

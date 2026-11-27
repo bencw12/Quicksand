@@ -33,7 +33,7 @@ extern "C" {
 
 namespace nu {
 
-constexpr static bool kEnableLogging = false;
+constexpr static bool kEnableLogging = true;
 constexpr static auto kMigrationDSCP = IPTOS_DSCP_CS0;
 
 MigratorConn::MigratorConn() : tcp_conn_(nullptr), ip_(0), manager_(nullptr) {}
@@ -278,7 +278,11 @@ void Migrator::transmit_proclet(rt::TcpConn *c, ProcletHeader *proclet_header) {
     Caladan::PreemptGuard g;
 
     std::osyncstream synced_out(std::cout);
-    synced_out << "Transmit proclet: addr = " << proclet_header
+    timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    synced_out << ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000
+               << " Transmit proclet: kind = " << proclet_header->kind
+               << ", addr = " << proclet_header
                << ", size = " << len << ", time_us = " << t1 - t0
                << ", num proclets left = "
                << get_runtime()->proclet_manager()->get_num_present_proclets()
@@ -465,12 +469,48 @@ void Migrator::transmit(rt::TcpConn *c, ProcletHeader *proclet_header,
   update_proclet_location(c, proclet_header);
 }
 
+static uint64_t cleanup_realtime_us();
+
 bool Migrator::try_mark_proclet_migrating(ProcletHeader *proclet_header) {
   if (unlikely(!get_runtime()->proclet_manager()->remove_for_migration(
           proclet_header)))
     return false;
-  if (unlikely(!proclet_header->rcu_lock.writer_sync(/* poll = */ true,
-                                                     kRCUWaitTimeoutUs))) {
+  // Log how long the wait for the threads inside the proclet (RCU readers)
+  // took and what the scheduler saw; see prioritize_stats in caladan.
+  prioritize_stats.total_us = prioritize_stats.ack_us = 0;
+  atomic_write(&prioritize_stats.readers, 0);
+  atomic_write(&prioritize_stats.paused, 0);
+  atomic_write(&prioritize_stats.nowners, 0);
+  // Only the pressure handler's main thread gets here.
+  static uint32_t num_fast_skips = 0;
+  bool fast = num_fast_skips < kMaxFastSkips;
+  auto t0 = microtime();
+  auto ok = fast ? proclet_header->rcu_lock.writer_sync(/* poll = */ true, 0,
+                                                        /* nowait = */ true)
+                 : proclet_header->rcu_lock.writer_sync(/* poll = */ true,
+                                                        kRCUWaitTimeoutUs);
+  auto t1 = microtime();
+  num_fast_skips = (fast && !ok) ? num_fast_skips + 1 : 0;
+  if constexpr (kEnableLogging) {
+    uint32_t n = std::min<uint32_t>(atomic_read(&prioritize_stats.nowners),
+                                    PRIORITIZE_STATS_OWNERS);
+    uint32_t own = 0, none = 0;
+    for (uint32_t i = 0; i < n; i++) {
+      own += prioritize_stats.owners[i] == proclet_header;
+      none += prioritize_stats.owners[i] == nullptr;
+    }
+    std::osyncstream synced_out(std::cout);
+    synced_out << cleanup_realtime_us() << " Reader wait: addr = "
+               << proclet_header << ", ok = " << ok << ", wait_us = " << t1 - t0
+               << ", ack_us = " << prioritize_stats.ack_us
+               << ", prioritize_us = " << prioritize_stats.total_us
+               << ", queued readers = "
+               << atomic_read(&prioritize_stats.readers) << " (own " << own
+               << ", no owner " << none << ", other " << n - own - none
+               << "), deprioritized = " << atomic_read(&prioritize_stats.paused)
+               << ", fast = " << fast << std::endl;
+  }
+  if (unlikely(!ok)) {
     get_runtime()->proclet_manager()->undo_remove(proclet_header);
     return false;
   }
@@ -559,26 +599,55 @@ uint32_t Migrator::migrate(
 }
 
 void Migrator::pause_migrating_threads(ProcletHeader *proclet_header) {
-  get_runtime()->pressure_handler()->dispatch_aux_pause_task(0);
-  pause_migrating_ths_main(proclet_header);
+  if constexpr (PressureHandler::kNumAuxHandlers == 0) {
+    pause_migrating_ths_single(proclet_header);
+  } else {
+    get_runtime()->pressure_handler()->dispatch_aux_pause_task(0);
+    pause_migrating_ths_main(proclet_header);
+  }
+}
+
+static uint64_t cleanup_realtime_us() {
+  timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
 }
 
 void Migrator::post_migration_cleanup(ProcletHeader *proclet_header) {
-  constexpr static auto cleanup_fn = [](ProcletHeader *proclet_header) {
+  // Timing of the source-side release after a migration, all realtime us:
+  // queued = transfer done, cleanup handed off; start = cleanup thread got the
+  // proclet lock; end = cleanup() (slab teardown + mmap(MAP_FIXED) over the
+  // heap, which unmaps and uncharges the pages) returned.
+  constexpr static auto cleanup_fn = [](ProcletHeader *proclet_header,
+                                        uint64_t queued_us) {
     if (load_acquire(&proclet_header->status()) == kCleaning) {
       ScopedLock l(&proclet_header->migration_spin());
 
       if (likely(proclet_header->status() == kCleaning)) {
+        auto heap = proclet_header->heap_size();
+        auto start_us = cleanup_realtime_us();
         get_runtime()->proclet_manager()->cleanup(proclet_header,
                                                   /* for_migration = */ true);
+        auto end_us = cleanup_realtime_us();
+        if constexpr (kEnableLogging) {
+          std::osyncstream synced_out(std::cout);
+          synced_out << end_us << " Cleanup proclet: addr = " << proclet_header
+                     << ", heap = " << heap << ", queued_us = " << queued_us
+                     << ", start_us = " << start_us << ", end_us = " << end_us
+                     << ", wait_us = " << start_us - queued_us
+                     << ", free_us = " << end_us - start_us << std::endl;
+        }
       }
     }
   };
 
+  auto queued_us = cleanup_realtime_us();
   if (unlikely(get_runtime()->pressure_handler()->has_cpu_pressure())) {
-    cleanup_fn(proclet_header);
+    cleanup_fn(proclet_header, queued_us);
   } else {
-    rt::Spawn([proclet_header] { cleanup_fn(proclet_header); });
+    rt::Spawn([proclet_header, queued_us] {
+      cleanup_fn(proclet_header, queued_us);
+    });
   }
 }
 
@@ -982,6 +1051,7 @@ void Migrator::forward_to_original_server(
 }
 
 void Migrator::forward_to_client(RPCReqForward &req) {
+  req.returner.WorkerMigrated();
   if (req.payload_len) {
     auto payload_buf =
         std::make_unique_for_overwrite<std::byte[]>(req.payload_len);

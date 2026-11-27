@@ -58,6 +58,10 @@ class Perf {
   std::vector<Trace> get_timeseries_nth_lats(uint64_t interval_us, double nth);
   double get_real_mops() const;
   const std::vector<Trace> &get_traces() const;
+  // From at_us into the measured run (not the warmup), generate requests at
+  // target_mops instead of the rate passed to run(). Steps must be added in
+  // increasing at_us order.
+  void add_rate_step(uint64_t at_us, double target_mops);
 
  private:
   enum TraceFormat { kUnsorted, kSortedByDuration, kSortedByStart };
@@ -66,6 +70,7 @@ class Perf {
   std::vector<Trace> traces_;
   TraceFormat trace_format_;
   double real_mops_;
+  std::vector<std::pair<uint64_t, double>> rate_steps_;
   friend class Test;
 
   void tcp_barrier(std::span<const netaddr> participant_addrs);
@@ -75,7 +80,8 @@ class Perf {
   void gen_reqs(
       std::vector<PerfRequestWithTime> *all_reqs,
       const std::vector<std::unique_ptr<PerfThreadState>> &thread_states,
-      uint32_t num_threads, double target_mops, uint64_t duration_us);
+      uint32_t num_threads, double target_mops, uint64_t duration_us,
+      std::vector<std::pair<uint64_t, double>> rate_steps = {});
   std::vector<Trace> benchmark(
       std::vector<PerfRequestWithTime> *all_reqs,
       const std::vector<std::unique_ptr<PerfThreadState>> &thread_states,

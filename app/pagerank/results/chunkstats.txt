@@ -1,0 +1,4 @@
+cap=65536  sum_distinct=0.736E  chunks=16807  forced_splits=613
+cap=262144  sum_distinct=0.622E  chunks=3511  forced_splits=136
+cap=1048576  sum_distinct=0.468E  chunks=667  forced_splits=26
+cap=4194304  sum_distinct=0.310E  chunks=119  forced_splits=5

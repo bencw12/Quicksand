@@ -1,3 +1,5 @@
+#include <atomic>
+#include <cstdlib>
 #include <type_traits>
 
 extern "C" {
@@ -65,6 +67,12 @@ void RPCCompletion::Poll() const {
 }
 
 void RPCCompletion::Done(ssize_t len, rt::TcpConn *c) {
+  if (async_) {
+    // The callback may free or reuse this completion.
+    auto callback = std::move(callback_);
+    callback(len, c);
+    return;
+  }
   if (unlikely(len < 0)) {
     rc_ = static_cast<RPCReturnCode>(len);
   } else {
@@ -101,11 +109,24 @@ RPCServerWorker::~RPCServerWorker() {
     rt::SpinGuard guard(&lock_);
     close_ = true;
     wake_sender_.Wake();
+    wake_receiver_.Wake();
+    for (auto *w : idle_) w->Wake();
+    idle_.clear();
   }
 
   sender_.Join();
   c_->Shutdown(SHUT_RDWR);
   receiver_.Join();
+  // Pool workers that are not inside a handler leave once they see close_.
+  for (int i = 0; i < 1000; i++) {
+    {
+      rt::SpinGuard guard(&lock_);
+      for (auto *w : idle_) w->Wake();
+      idle_.clear();
+      if (!workers_) break;
+    }
+    timer_sleep(1000);
+  }
 }
 
 void RPCServerWorker::SendWorker() {
@@ -140,15 +161,112 @@ void RPCServerWorker::SendWorker() {
                           span.size_bytes());
     }
 
-    // send data on the wire.
-    ssize_t ret = c_->WritevFull(std::span<const iovec>(iovecs));
-    if (unlikely(ret <= 0)) {
-      log_err("rpc: WritevFull failed, err = %ld", ret);
-      return;
+    // send data on the wire, a bounded number of iovecs per write: the
+    // connection copies them onto its stack, and a client that does not wait
+    // for replies (RPCClient::CallAsync) can leave many completions queued.
+    constexpr std::size_t kMaxIovecsPerWrite = 128;
+    for (std::size_t off = 0; off < iovecs.size(); off += kMaxIovecsPerWrite) {
+      auto n = std::min(kMaxIovecsPerWrite, iovecs.size() - off);
+      ssize_t ret = c_->WritevFull(std::span<const iovec>(&iovecs[off], n));
+      if (unlikely(ret <= 0)) {
+        log_err("rpc: WritevFull failed, err = %ld", ret);
+        return;
+      }
     }
     completions.clear();
   }
   if (WARN_ON(c_->Shutdown(SHUT_WR))) c_->Abort();
+}
+
+// NU_RPC_MAX_INFLIGHT=n: a connection's receiver stops reading requests while
+// n of its handlers have not returned (0, the default: no limit, a thread per
+// request however many are outstanding). With a limit, a server that cannot
+// keep up leaves requests in the connection, where TCP pushes back on the
+// client, instead of accumulating a thread for each.
+static const unsigned int kMaxInflightEnv = [] {
+  auto *e = getenv("NU_RPC_MAX_INFLIGHT");
+  return e ? static_cast<unsigned int>(std::max(0, atoi(e))) : 0u;
+}();
+
+const unsigned int RPCServerWorker::max_inflight_ = kMaxInflightEnv;
+
+inline void RPCServerWorker::AdmitOne() {
+  if (!kMaxInflightEnv) return;
+  rt::SpinGuard guard(&lock_);
+  while (inflight_ >= kMaxInflightEnv) guard.Park(&wake_receiver_);
+  inflight_++;
+}
+
+// NU_RPC_POOL=n: a connection's requests are run by at most n long-lived
+// worker threads that take them from a queue, instead of by a new thread
+// each (0, the default). Workers are started on demand. The queue holds at
+// most kPoolQueuePerWorker requests per worker; beyond that the receiver
+// stops reading, so a server that cannot keep up leaves requests in the
+// connection. A handler may block; it then occupies its worker. A worker whose
+// handler migrates away with its proclet never returns here and is replaced
+// (WorkerLost, called when its reply is forwarded back).
+static const unsigned int kPoolEnv = [] {
+  auto *e = getenv("NU_RPC_POOL");
+  return e ? static_cast<unsigned int>(std::max(0, atoi(e))) : 0u;
+}();
+constexpr unsigned int kPoolQueuePerWorker = 4;
+
+void RPCServerWorker::Dispatch(Job &&job) {
+  bool spawn = false;
+  {
+    rt::SpinGuard guard(&lock_);
+    while (jobs_.size() >= kPoolEnv * kPoolQueuePerWorker && !close_)
+      guard.Park(&wake_receiver_);
+    jobs_.emplace_back(std::move(job));
+    if (!idle_.empty()) {
+      auto *w = idle_.back();
+      idle_.pop_back();
+      w->Wake();
+    } else if (workers_ < kPoolEnv) {
+      workers_++;
+      spawn = true;
+    }
+  }
+  if (spawn) rt::Spawn([this] { WorkerLoop(); });
+}
+
+void RPCServerWorker::WorkerLoop() {
+  rt::ThreadWaker waker;
+  while (true) {
+    Job job;
+    {
+      rt::SpinGuard guard(&lock_);
+      while (jobs_.empty()) {
+        if (unlikely(close_)) {
+          workers_--;
+          return;
+        }
+        idle_.push_back(&waker);
+        guard.Park(&waker);
+      }
+      job = std::move(jobs_.front());
+      jobs_.pop_front();
+      if (jobs_.size() + 1 == kPoolEnv * kPoolQueuePerWorker)
+        wake_receiver_.Wake();
+    }
+    auto returner = RPCReturner(this, job.completion_data);
+    handler_(std::span<std::byte>{job.buf.get(), job.len}, &returner);
+    counter_.dec();
+  }
+}
+
+void RPCServerWorker::WorkerLost() {
+  if (!kPoolEnv) return;
+  bool spawn = false;
+  {
+    rt::SpinGuard guard(&lock_);
+    workers_--;
+    if (!jobs_.empty() && idle_.empty() && workers_ < kPoolEnv) {
+      workers_++;
+      spawn = true;
+    }
+  }
+  if (spawn) rt::Spawn([this] { WorkerLoop(); });
 }
 
 void RPCServerWorker::ReceiveWorker() {
@@ -170,6 +288,11 @@ void RPCServerWorker::ReceiveWorker() {
     // Spawn a handler with no argument data provided.
     if (hdr.len == 0) {
       counter_.inc();
+      AdmitOne();
+      if (kPoolEnv) {
+        Dispatch(Job{nullptr, 0, completion_data});
+        continue;
+      }
       // TODO: avoid dynamic memory allocation.
       rt::Spawn([this, completion_data]() {
         auto returner = RPCReturner(this, completion_data);
@@ -190,6 +313,11 @@ void RPCServerWorker::ReceiveWorker() {
 
     // Spawn a handler with argument data provided.
     counter_.inc();
+    AdmitOne();
+    if (kPoolEnv) {
+      Dispatch(Job{std::move(buf), hdr.len, completion_data});
+      continue;
+    }
     // TODO: avoid dynamic memory allocation.
     rt::Spawn(
         [this, completion_data, b = std::move(buf), len = hdr.len]() mutable {
@@ -217,6 +345,37 @@ RPCFlow::~RPCFlow() {
   receiver_.Join();
 }
 
+namespace {
+
+// Set NU_RPC_NO_BATCH=1 to send without the adaptive batching wait.
+const bool kNoBatchEnv = [] {
+  auto *env = getenv("NU_RPC_NO_BATCH");
+  return env && env[0] == '1';
+}();
+
+std::atomic<uint64_t> sends_total, reqs_total, yields_total, no_wait_total,
+    batch_full_total, timeout_reqs_total, timeout_empty_total;
+
+void flush_send_stats(RPCFlow::SendStats *s) {
+  sends_total.fetch_add(s->sends, std::memory_order_relaxed);
+  reqs_total.fetch_add(s->reqs, std::memory_order_relaxed);
+  yields_total.fetch_add(s->yields, std::memory_order_relaxed);
+  no_wait_total.fetch_add(s->no_wait, std::memory_order_relaxed);
+  batch_full_total.fetch_add(s->batch_full, std::memory_order_relaxed);
+  timeout_reqs_total.fetch_add(s->timeout_reqs, std::memory_order_relaxed);
+  timeout_empty_total.fetch_add(s->timeout_empty, std::memory_order_relaxed);
+  *s = {};
+}
+
+}  // namespace
+
+RPCFlow::SendStats RPCFlow::send_stats() {
+  return {sends_total.load(),        reqs_total.load(),
+          yields_total.load(),       no_wait_total.load(),
+          batch_full_total.load(),   timeout_reqs_total.load(),
+          timeout_empty_total.load()};
+}
+
 inline bool RPCFlow::EnoughBatching() {
   return reqs_.size() >= kReqBatchSize ||
          microtime() - last_sent_us_ >= kBatchTimeoutUs;
@@ -226,14 +385,27 @@ void RPCFlow::SendWorker() {
   std::vector<req_ctx> reqs;
   std::vector<iovec> iovecs;
   std::vector<rpc_req_hdr> hdrs;
+  SendStats stats{};
 
   while (true) {
     unsigned int demand, inflight;
     bool close;
 
     // adapative batching.
-    while (kEnableAdaptiveBatching && !EnoughBatching()) {
+    uint64_t yields = 0;
+    while (kEnableAdaptiveBatching && !kNoBatchEnv && !EnoughBatching()) {
       rt::Yield();
+      yields++;
+    }
+    stats.yields += yields;
+    stats.no_wait += !yields;
+    auto queued = reqs_.size();
+    if (queued >= kReqBatchSize) {
+      stats.batch_full++;
+    } else if (queued) {
+      stats.timeout_reqs++;
+    } else {
+      stats.timeout_empty++;
     }
 
     {
@@ -248,7 +420,12 @@ void RPCFlow::SendWorker() {
 
       // gather queued requests up to the credit limit.
       last_sent_us_ = microtime();
-      while (!reqs_.empty() && inflight < credits_) {
+      // Bounded: the connection copies the iovecs of one write onto its
+      // stack, and with asynchronous callers (RPCClient::CallAsync) the
+      // queue is not limited by the number of calling threads.
+      constexpr std::size_t kMaxSendBatch = 64;
+      while (!reqs_.empty() && inflight < credits_ &&
+             reqs.size() < kMaxSendBatch) {
         reqs.emplace_back(reqs_.front());
         reqs_.pop();
         inflight++;
@@ -256,6 +433,11 @@ void RPCFlow::SendWorker() {
       sent_count_ += reqs.size();
       close = close_ && reqs_.empty();
       demand = inflight;
+    }
+    stats.sends++;
+    stats.reqs += reqs.size();
+    if (stats.sends >= 64) {
+      flush_send_stats(&stats);
     }
 
     // Check if it is time to close the connection.
@@ -317,9 +499,16 @@ void RPCFlow::ReceiveWorker() {
 
 std::unique_ptr<RPCFlow> RPCFlow::New(unsigned int cpu_affinity,
                                       netaddr raddr) {
-  std::unique_ptr<rt::TcpConn> c(
-      rt::TcpConn::DialAffinity(cpu_affinity, raddr));
-  BUG_ON(!c);
+  std::unique_ptr<rt::TcpConn> c;
+  for (int tries = 0;; tries++) {
+    int err;
+    c.reset(rt::TcpConn::DialAffinity(cpu_affinity, raddr, &err));
+    if (c) break;
+    fprintf(stderr, "RPCFlow::New: dial with affinity %u to %x:%u failed: %d\n",
+            cpu_affinity, raddr.ip, raddr.port, err);
+    BUG_ON(tries >= 4);
+    timer_sleep(100 * 1000);
+  }
   std::unique_ptr<RPCFlow> f = std::make_unique<RPCFlow>(std::move(c));
   f->sender_ = rt::Thread([f = f.get()] { f->SendWorker(); });
   f->receiver_ = rt::Thread([f = f.get()] { f->ReceiveWorker(); });
@@ -329,11 +518,18 @@ std::unique_ptr<RPCFlow> RPCFlow::New(unsigned int cpu_affinity,
 }  // namespace rpc_internal
 
 std::unique_ptr<RPCClient> RPCClient::Dial(netaddr raddr) {
+  unsigned int per_core = 1;
+  if (auto *e = getenv("NU_RPC_FLOWS_PER_CORE")) {
+    per_core = std::max(1, atoi(e));
+  }
   std::vector<std::unique_ptr<RPCFlow>> v;
   for (unsigned int i = 0; i < rt::RuntimeMaxCores(); ++i) {
-    v.emplace_back(RPCFlow::New(i, raddr));
+    for (unsigned int j = 0; j < per_core; ++j) {
+      v.emplace_back(RPCFlow::New(i, raddr));
+    }
   }
-  return std::unique_ptr<RPCClient>(new RPCClient(std::move(v), raddr));
+  return std::unique_ptr<RPCClient>(
+      new RPCClient(std::move(v), raddr, per_core));
 }
 
 RPCServerListener::RPCServerListener(uint16_t port, RPCHandler &&handler)

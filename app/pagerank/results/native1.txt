@@ -1,0 +1,18 @@
+gs: iters=21 time=18.307s per_iter=0.8718s err=8.06e-05 sum=0.669591
+maxrss=6.62GB
+jacobi: iters=22 time=19.251s per_iter=0.8750s err=9.94e-05 sum=0.670286
+maxrss=6.62GB
+maxrss=6.16GB
+maxrss=6.16GB
+blocked build: 0.87s
+blocks=883150 (1662.6 edges/block)
+blocked(P=1,ST=16): iters=22 time=12.105s per_iter=0.5502s err=9.94e-05 sum=0.670286
+maxrss=11.64GB
+blocked build: 0.87s
+blocks=883150 (1662.6 edges/block)
+blocked(P=8,ST=16): iters=22 time=19.124s per_iter=0.8693s err=9.94e-05 sum=0.670286
+maxrss=11.64GB
+blocked(P=1,ST=16): iters=22 time=11.911s per_iter=0.5414s err=9.94e-05 sum=0.670286
+blocked(P=2,ST=16): iters=22 time=12.238s per_iter=0.5563s err=9.94e-05 sum=0.670286
+blocked(P=4,ST=16): iters=22 time=12.563s per_iter=0.5710s err=9.94e-05 sum=0.670286
+blocked(P=8,ST=16): iters=22 time=12.961s per_iter=0.5891s err=9.94e-05 sum=0.670286

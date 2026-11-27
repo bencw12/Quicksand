@@ -20,6 +20,11 @@ void BackEndService::ComposePost(std::string username, int64_t user_id,
                                  std::vector<int64_t> media_ids,
                                  std::vector<std::string> media_types,
                                  PostType::type post_type) {
+  if (states_.hybrid) {
+    return ComposePostHybrid(std::move(username), user_id, std::move(text),
+                             std::move(media_ids), std::move(media_types),
+                             post_type);
+  }
   auto text_service_return_future =
       nu::async([&] { return ComposeText(text); });
 
@@ -62,6 +67,59 @@ void BackEndService::ComposePost(std::string username, int64_t user_id,
   auto post_future = nu::async([&] {
     states_.postid_to_post_map.insert(post.post_id, std::move(post));
   });
+}
+
+// Hybrid: write the whole post into the author's user timeline and into the
+// home timeline of every follower and mentioned user, each capped at the
+// kPostTimelineCap newest posts.
+void BackEndService::ComposePostHybrid(std::string username, int64_t user_id,
+                                       std::string text,
+                                       std::vector<int64_t> media_ids,
+                                       std::vector<std::string> media_types,
+                                       PostType::type post_type) {
+  auto followers_future = nu::async([&] { return GetFollowers(user_id); });
+  auto text_service_return = ComposeText(text);
+
+  BUG_ON(media_types.size() != media_ids.size());
+  Post post;
+  post.timestamp = rdtsc();
+  post.post_id = GenUniqueId();
+  for (size_t i = 0; i < media_ids.size(); ++i) {
+    Media media;
+    media.media_id = media_ids[i];
+    media.media_type = media_types[i];
+    post.media.emplace_back(media);
+  }
+  post.creator.username = username;
+  post.creator.user_id = user_id;
+  post.post_type = post_type;
+  post.text = std::move(text_service_return.text);
+  post.urls = std::move(text_service_return.urls);
+  post.user_mentions = std::move(text_service_return.user_mentions);
+
+  auto insert = +[](std::pair<const int64_t, PostTimeline> &p, Post post) {
+    auto key = std::make_pair(post.timestamp, post.post_id);
+    p.second.emplace(key, std::move(post));
+    if (p.second.size() > kPostTimelineCap) {
+      p.second.erase(std::prev(p.second.end()));
+    }
+  };
+
+  std::vector<int64_t> home_ids;
+  for (auto &mention : post.user_mentions) home_ids.push_back(mention.user_id);
+  auto &followers = followers_future.get();
+  home_ids.insert(home_ids.end(), followers.begin(), followers.end());
+
+  std::vector<nu::Future<void>> futures;
+  futures.emplace_back(nu::async([&] {
+    states_.userid_to_usertimeline_posts.apply_on(user_id, insert, post);
+  }));
+  for (auto id : home_ids) {
+    futures.emplace_back(nu::async([&, id] {
+      states_.userid_to_hometimeline_posts.apply_on(id, insert, post);
+    }));
+  }
+  for (auto &future : futures) future.get();
 }
 
 TextServiceReturn BackEndService::ComposeText(const std::string &text) {
@@ -140,6 +198,10 @@ std::vector<Post> BackEndService::ReadUserTimeline(int64_t user_id, int start,
   if (stop <= start || start < 0) {
     return std::vector<Post>();
   }
+  if (states_.hybrid) {
+    return read_post_timeline(states_.userid_to_usertimeline_posts, user_id,
+                              start, stop);
+  }
 
   auto post_ids = states_.userid_to_usertimeline_map.apply_on(
       user_id,
@@ -156,7 +218,47 @@ std::vector<Post> BackEndService::ReadUserTimeline(int64_t user_id, int start,
   return ReadPosts(post_ids);
 }
 
+// Hybrid: drop the posts' copies from the author's user timeline and from
+// the home timelines of the followers and mentioned users.
+void BackEndService::RemovePostsHybrid(int64_t user_id, int start, int stop) {
+  auto followers_future = nu::async([&]() { return GetFollowers(user_id); });
+  auto posts = ReadUserTimeline(user_id, start, stop);
+  auto &followers = followers_future.get();
+
+  auto erase = +[](std::pair<const int64_t, PostTimeline> &p, int64_t timestamp,
+                   int64_t post_id) {
+    p.second.erase(std::make_pair(timestamp, post_id));
+  };
+
+  std::vector<nu::Future<void>> futures;
+  std::vector<nu::Future<bool>> remove_short_url_futures;
+  for (auto &post : posts) {
+    auto ts = post.timestamp, id = post.post_id;
+    futures.emplace_back(nu::async([&, ts, id] {
+      states_.userid_to_usertimeline_posts.apply_on(user_id, erase, ts, id);
+    }));
+    std::vector<int64_t> home_ids(followers.begin(), followers.end());
+    for (auto &mention : post.user_mentions) home_ids.push_back(mention.user_id);
+    for (auto home_id : home_ids) {
+      futures.emplace_back(nu::async([&, home_id, ts, id] {
+        states_.userid_to_hometimeline_posts.apply_on(home_id, erase, ts, id);
+      }));
+    }
+    for (auto &url : post.urls) {
+      remove_short_url_futures.emplace_back(
+          nu::async([&, url = url.shortened_url] {
+            return states_.short_to_extended_map.erase(url);
+          }));
+    }
+  }
+  for (auto &future : futures) future.get();
+  for (auto &future : remove_short_url_futures) future.get();
+}
+
 void BackEndService::RemovePosts(int64_t user_id, int start, int stop) {
+  if (states_.hybrid) {
+    return RemovePostsHybrid(user_id, start, stop);
+  }
   auto posts_future =
       nu::async([&]() { return ReadUserTimeline(user_id, start, stop); });
   auto followers_future = nu::async([&]() { return GetFollowers(user_id); });
@@ -239,6 +341,10 @@ std::vector<Post> BackEndService::ReadHomeTimeline(int64_t user_id, int start,
                                                    int stop) {
   if (stop <= start || start < 0) {
     return std::vector<Post>();
+  }
+  if (states_.hybrid) {
+    return read_post_timeline(states_.userid_to_hometimeline_posts, user_id,
+                              start, stop);
   }
 
   auto post_ids = states_.userid_to_hometimeline_map.apply_on(

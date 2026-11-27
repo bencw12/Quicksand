@@ -1,0 +1,39 @@
+CPU 52| <5> cpu: detected 56 cores, 1 nodes
+CPU 52| <5> time: detected 1999 ticks / us
+[  0.000612] CPU 52| <5> loading configuration from '.conf_1382544'
+kthread 0: tid 1382544
+kthread 1: tid 1382587
+kthread 2: tid 1382589
+kthread 3: tid 1382588
+running with lpid = 1
+V=61578415 E=1468364884 P=2 threads/part=4 servers=2
+load+build 2.14695 s
+T_ITER_START 1794589403.520162
+iter   0  err 0.992616  time 2.4556 s  [per-part compute avg 3.8937 max 4.7701 wait 2.7416]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   1  err 0.208079  time 2.4301 s  [per-part compute avg 3.9033 max 4.7855 wait 2.7044]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   2  err 0.062781  time 2.6584 s  [per-part compute avg 4.0665 max 5.1118 wait 3.1668]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   3  err 0.0280516  time 2.4300 s  [per-part compute avg 3.9219 max 4.8212 wait 2.6987]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   4  err 0.0162005  time 2.4385 s  [per-part compute avg 3.9215 max 4.8218 wait 2.6736]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   5  err 0.0106322  time 2.3483 s  [per-part compute avg 4.0695 max 5.1338 wait 2.5555]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   6  err 0.0075026  time 2.3453 s  [per-part compute avg 4.0711 max 5.1275 wait 2.5486]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   7  err 0.00533425  time 2.4269 s  [per-part compute avg 3.9022 max 4.7841 wait 2.6977]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   8  err 0.00380498  time 2.3429 s  [per-part compute avg 4.0679 max 5.1215 wait 2.5448]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter   9  err 0.00274513  time 2.3471 s  [per-part compute avg 4.0748 max 5.1391 wait 2.5504]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  10  err 0.00197581  time 2.3498 s  [per-part compute avg 4.0758 max 5.1376 wait 2.5535]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  11  err 0.0014223  time 2.3464 s  [per-part compute avg 4.0743 max 5.1362 wait 2.5499]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  12  err 0.0010221  time 2.4426 s  [per-part compute avg 3.8991 max 4.7723 wait 2.7274]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  13  err 0.000735212  time 2.3580 s  [per-part compute avg 4.0600 max 5.1061 wait 2.5633]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  14  err 0.000533001  time 2.3519 s  [per-part compute avg 4.0746 max 5.1397 wait 2.5565]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  15  err 0.00038473  time 2.3389 s  [per-part compute avg 4.0863 max 5.1625 wait 2.5334]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  16  err 0.000277521  time 2.3514 s  [per-part compute avg 4.0763 max 5.1418 wait 2.5519]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  17  err 0.000200081  time 2.3436 s  [per-part compute avg 4.0684 max 5.1173 wait 2.5420]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  18  err 0.000144309  time 2.3420 s  [per-part compute avg 4.0659 max 5.1163 wait 2.5497]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  19  err 0.00010404  time 2.3514 s  [per-part compute avg 4.0524 max 5.0918 wait 2.5642]  remote 4494.7 MB  local 0.0 MB  calls 15030
+iter  20  err 7.49782e-05  time 2.4381 s  [per-part compute avg 3.9180 max 4.8094 wait 2.6942]  remote 4494.7 MB  local 0.0 MB  calls 15030
+T_ITER_END 1794589453.758195
+DONE mode=remote iters=21 total=50.237 s per_iter=2.3923 s sum=0.669604 state=7.11 GB
+  top 813286 0.00022840685
+  top 14224719 0.00018166764
+  top 15131310 0.00015349226
+  top 31567254 0.00013532311
+  top 16409683 0.00012898922

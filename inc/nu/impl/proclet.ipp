@@ -388,6 +388,121 @@ inline RetT Proclet<T>::__run(RetT (T::*md)(A0s...), A1s &&...args) {
       method_ptr, std::forward<A1s>(args)...);
 }
 
+// One in-flight Proclet::run_cb call. Lives on the runtime heap.
+struct AsyncProcletCall {
+  ProcletID id;
+  RPCClient *client;
+  std::unique_ptr<std::byte[]> payload;
+  std::size_t payload_len;
+  // Consumes the response (empty for a void call).
+  std::move_only_function<void(std::span<char>)> on_reply;
+  alignas(rpc_internal::RPCCompletion) std::byte
+      completion[sizeof(rpc_internal::RPCCompletion)];
+
+  void send() {
+    using rpc_internal::RPCCompletion;
+    client = get_runtime()->rpc_client_mgr()->get_by_proclet_id(id);
+    auto *c = new (completion) RPCCompletion(
+        [this](ssize_t len, rt::TcpConn *conn) { done(len, conn); },
+        RPCCompletion::AsyncTag{});
+    client->CallAsync(std::span(payload.get(), payload_len), c);
+  }
+
+  // Runs on the RPC flow's receive thread.
+  void done(ssize_t len, rt::TcpConn *conn) {
+    using rpc_internal::RPCCompletion;
+    RuntimeSlabGuard slab_guard;
+    std::destroy_at(reinterpret_cast<RPCCompletion *>(completion));
+    if (unlikely(len == kErrWrongClient)) {
+      // The proclet has moved. Resolving its new location may block, which
+      // the receive thread must not.
+      get_runtime()->rpc_client_mgr()->invalidate_cache(id, client);
+      rt::Thread([this] {
+        RuntimeSlabGuard slab_guard;
+        send();
+      }).Detach();
+      return;
+    }
+    BUG_ON(len < 0);
+    constexpr ssize_t kInlineBytes = 1024;
+    char inline_buf[kInlineBytes];
+    std::unique_ptr<char[]> heap_buf;
+    char *buf = inline_buf;
+    if (unlikely(len > kInlineBytes)) {
+      heap_buf = std::make_unique_for_overwrite<char[]>(len);
+      buf = heap_buf.get();
+    }
+    if (len) {
+      auto ret = conn->ReadFull(buf, len);
+      BUG_ON(ret != len);
+    }
+    on_reply(std::span<char>(buf, len));
+    delete this;
+  }
+};
+
+template <typename T>
+template <typename RetT, typename... S0s, typename Cb, typename... S1s>
+void Proclet<T>::run_cb(RetT (*fn)(T &, S0s...), Cb cb, S1s &&...states)
+  requires ValidInvocationTypes<RetT, S0s...>
+{
+  using fn_states_checker [[maybe_unused]] =
+      decltype(fn(std::declval<T &>(), std::forward<S1s>(states)...));
+
+  if (unlikely(is_local())) {
+    if constexpr (std::is_void_v<RetT>) {
+      __run<true, true, true>(fn, std::forward<S1s>(states)...);
+      cb();
+    } else {
+      cb(__run<true, true, true>(fn, std::forward<S1s>(states)...));
+    }
+    return;
+  }
+
+  RuntimeSlabGuard slab_guard;
+  auto *call = new AsyncProcletCall();
+  call->id = id_;
+  {
+    auto *handler = ProcletServer::run_closure<true, true, true, T, RetT,
+                                               decltype(fn), S1s...>;
+    auto *oa_sstream = get_runtime()->archive_pool()->get_oa_sstream();
+    serialize(oa_sstream, handler, id_, fn, std::forward<S1s>(states)...);
+    call->payload_len = oa_sstream->ss.tellp();
+    call->payload =
+        std::make_unique_for_overwrite<std::byte[]>(call->payload_len);
+    memcpy(call->payload.get(), oa_sstream->ss.view().data(),
+           call->payload_len);
+    get_runtime()->archive_pool()->put_oa_sstream(oa_sstream);
+  }
+  call->on_reply = [cb = std::move(cb)](std::span<char> reply) mutable {
+    if constexpr (std::is_void_v<RetT>) {
+      cb();
+    } else {
+      RetT ret;
+      auto *ia_sstream = get_runtime()->archive_pool()->get_ia_sstream();
+      ia_sstream->ss.span(reply);
+      ia_sstream->ia >> ret;
+      get_runtime()->archive_pool()->put_ia_sstream(ia_sstream);
+      cb(std::move(ret));
+    }
+  };
+  call->send();
+}
+
+template <typename T>
+template <typename RetT, typename... A0s, typename Cb, typename... A1s>
+void Proclet<T>::run_cb(RetT (T::*md)(A0s...), Cb cb, A1s &&...args)
+  requires ValidInvocationTypes<RetT, A0s...>
+{
+  MethodPtr<decltype(md)> method_ptr;
+  method_ptr.ptr = md;
+  run_cb(
+      +[](T &t, decltype(method_ptr) method_ptr, A0s... args) {
+        return (t.*(method_ptr.ptr))(std::move(args)...);
+      },
+      std::move(cb), method_ptr, std::forward<A1s>(args)...);
+}
+
 template <typename T>
 std::optional<Future<void>> Proclet<T>::update_ref_cnt(ProcletID id,
                                                        int delta) {

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <deque>
 #include <queue>
 #include <span>
 #include <vector>
@@ -77,6 +78,9 @@ class RPCReturner {
   void Return(RPCReturnCode rc, std::span<const std::byte> buf,
               std::move_only_function<void()> deleter_fn = nullptr);
   void Return(RPCReturnCode rc);
+  // To be called on the node that received the request, before Return(), when
+  // the thread that ran the handler migrated away with its proclet.
+  void WorkerMigrated();
 
  private:
   void *rpc_server_;
@@ -106,6 +110,12 @@ class RPCCompletion {
       : callback_(std::move(callback)), poll_(!preempt_enabled()) {
     w_.Arm();
   }
+  // An asynchronous completion: no thread waits for it. Done() invokes the
+  // callback with the response length, or with a negative RPCReturnCode, and
+  // does not touch the completion afterwards, so the callback may free it.
+  struct AsyncTag {};
+  RPCCompletion(RPCCallback &&callback, AsyncTag)
+      : callback_(std::move(callback)), poll_(false), async_(true) {}
   ~RPCCompletion() {}
 
   // Complete the request by invoking the callback and waking up the blocking
@@ -125,6 +135,7 @@ class RPCCompletion {
   RPCCallback callback_;
   rt::ThreadWaker w_;
   bool poll_;
+  bool async_ = false;
 };
 
 // RPCFlow encapsulates one of the TCP connections used by an RPCClient.
@@ -133,6 +144,18 @@ class RPCFlow {
   constexpr static bool kEnableAdaptiveBatching = true;
   constexpr static uint64_t kReqBatchSize = 4;
   constexpr static uint64_t kBatchTimeoutUs = 5;
+
+  // Cumulative SendWorker counters over all flows (NU_RPC_LOG).
+  struct SendStats {
+    uint64_t sends;          // Times a sender dequeued requests to send.
+    uint64_t reqs;           // Requests dequeued.
+    uint64_t yields;         // Yields in the adaptive batching loop.
+    uint64_t no_wait;        // Batching checks that passed without a yield.
+    uint64_t batch_full;     // Batching ended with kReqBatchSize requests.
+    uint64_t timeout_reqs;   // Batching timed out with some requests queued.
+    uint64_t timeout_empty;  // Batching timed out with no requests queued.
+  };
+  static SendStats send_stats();
 
   RPCFlow(std::unique_ptr<rt::TcpConn> c)
       : close_(false),
@@ -193,6 +216,12 @@ class RPCClient {
   // is ready on the TCP connection.
   RPCReturnCode Call(std::span<const std::byte> args, RPCCallback &&callback);
 
+  // Sends an RPC without waiting for the response. @completion must have been
+  // built with RPCCompletion::AsyncTag; it and @args must stay valid until its
+  // callback runs (on the flow's receive thread).
+  void CallAsync(std::span<const std::byte> args,
+                 rpc_internal::RPCCompletion *completion);
+
   netaddr GetAddr() { return raddr_; }
 
   // disable move and copy.
@@ -203,12 +232,31 @@ class RPCClient {
   using RPCCompletion = rpc_internal::RPCCompletion;
   using RPCFlow = rpc_internal::RPCFlow;
 
-  RPCClient(std::vector<std::unique_ptr<RPCFlow>> flows, netaddr raddr)
-      : flows_(std::move(flows)), raddr_(raddr) {}
+  RPCClient(std::vector<std::unique_ptr<RPCFlow>> flows, netaddr raddr,
+            unsigned int flows_per_core)
+      : flows_(std::move(flows)),
+        raddr_(raddr),
+        flows_per_core_(flows_per_core),
+        next_(flows_.size() / flows_per_core) {}
 
-  // an array of per-kthread RPC flows.
+  // The flow the calling kthread should use next. Call with preemption
+  // disabled.
+  RPCFlow *pick_flow(unsigned int cpu) {
+    return flows_[cpu * flows_per_core_ + next_[cpu].v++ % flows_per_core_]
+        .get();
+  }
+
+  // Per-kthread RPC flows: flows_per_core_ for each kthread (1 unless
+  // NU_RPC_FLOWS_PER_CORE is set), used round-robin. More flows spread a
+  // client's requests over more of the server's cores (RSS hashes each flow
+  // to one).
+  struct alignas(64) Counter {
+    unsigned int v = 0;
+  };
   std::vector<std::unique_ptr<RPCFlow>> flows_;
   netaddr raddr_;
+  unsigned int flows_per_core_;
+  std::vector<Counter> next_;
 };
 
 // RPCServerListener initializes and runs the RPC server.

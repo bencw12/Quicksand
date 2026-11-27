@@ -109,9 +109,13 @@ class Migrator {
   constexpr static float kMigrationThrottleGBs = 0;
   constexpr static uint32_t kMigrationDelayUs = 0;
   constexpr static uint32_t kRCUWaitTimeoutUs = 30;
+  // A proclet with threads inside it (RCU readers) is skipped right away, so
+  // the pressure handler moves on to another one; only after this many
+  // consecutive skips does it prioritize and wait for a proclet's readers.
+  constexpr static uint32_t kMaxFastSkips = 8;
   constexpr static uint32_t kTCPListenBackLog = 64;
 
-  static_assert(kTransmitProcletNumThreads > 1);
+  static_assert(kTransmitProcletNumThreads >= 1);
 
   Migrator();
   ~Migrator();

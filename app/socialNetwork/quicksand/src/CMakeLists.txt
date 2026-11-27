@@ -3,7 +3,9 @@ find_package(Threads)
 
 set(NU_DIR ../../../../)
 set(CALADAN_DIR ${NU_DIR}/caladan/)
-set(CMAKE_EXE_LINKER_FLAGS "-T ${CALADAN_DIR}/base/base.ld")
+# Nu maps [0x400000000000, 0x600000000000) with MAP_FIXED; a PIE binary with
+# ASLR off loads at 0x555555554000 inside it (see the Nu Makefile). Link non-PIE.
+set(CMAKE_EXE_LINKER_FLAGS "-T ${CALADAN_DIR}/base/base.ld -no-pie")
 
 execute_process(COMMAND nproc OUTPUT_VARIABLE NCORES)
 add_compile_definitions(NCORES=${NCORES})

@@ -47,6 +47,11 @@ class BackEndService {
   }
 
  private:
+  void RemovePostsHybrid(int64_t user_id, int start, int stop);
+  void ComposePostHybrid(std::string username, int64_t user_id,
+                         std::string text, std::vector<int64_t> media_ids,
+                         std::vector<std::string> media_types,
+                         PostType::type post_type);
   TextServiceReturn ComposeText(const std::string &text);
   std::vector<UserMention> ComposeUserMentions(
       const std::vector<std::string> &usernames);
