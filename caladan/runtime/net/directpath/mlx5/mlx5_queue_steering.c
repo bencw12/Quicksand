@@ -120,26 +120,18 @@ static int mlx5_qs_init_flows(void)
 	if (!eth_flow)
 		return -errno;
 
-	/* Route broadcst packets to our set of RX work queues */
-	memset(&flow_attr.spec_eth.val.dst_mac, 0xff, 6);
-	eth_flow = ibv_create_flow(other_qp, &flow_attr.attr);
 #pragma GCC diagnostic pop
-	if (!eth_flow)
-		return -errno;
 
-	/* Route multicast traffic to our RX queues */
-	struct ibv_flow_attr mc_attr = {
-		.comp_mask = 0,
-		.type = IBV_FLOW_ATTR_MC_DEFAULT,
-		.size = sizeof(mc_attr),
-		.priority = 0,
-		.num_of_specs = 0,
-		.port = PORT_NUM,
-		.flags = 0,
-	};
-	eth_flow = ibv_create_flow(other_qp, &mc_attr);
-	if (!eth_flow)
-		return -errno;
+	/* Broadcast and multicast rules are not installed. On a ConnectX-7
+	 * (sr04/sr05) the firmware rejects adding a second runtime's queue as
+	 * another destination of the shared broadcast entry
+	 * (SET_FLOW_TABLE_ENTRY, bad parameter), so only one directpath runtime
+	 * per machine could start. Without these rules broadcast frames (ARP)
+	 * reach the iokernel's DPDK port, which forwards them to every runtime
+	 * over the shared-memory RX queues (iokernel/rx.c), which directpath
+	 * runtimes still poll. */
+	log_warn("mlx5_qs: not installing broadcast/multicast steering rules; "
+		 "the iokernel forwards broadcasts");
 
 	return 0;
 }

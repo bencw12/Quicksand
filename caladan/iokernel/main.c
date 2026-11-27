@@ -12,7 +12,10 @@
 #include <unistd.h>
 #include <sys/mman.h>
 
+#include <infiniband/verbs.h>
+
 #include "defs.h"
+#include "ias_constant.h"
 #include "sched.h"
 
 #define LOG_INTERVAL_US		(1000 * 1000)
@@ -133,15 +136,53 @@ void dataplane_loop(void)
 
 static void print_usage(void)
 {
-	printf("usage: POLICY [noht/core_list/nobw/mutualpair]\n");
+	printf("usage: POLICY [noht/core_list/nobw/psextra/mutualpair]"
+	       " [psthresh US] [pshold US] [memcg CGROUP_DIR] [psmemlow MB]\n");
 	printf("\tsimple: a simplified scheduler policy intended for testing\n");
 	printf("\tias: the Caladan scheduler policy (manages CPU interference)\n");
 	printf("\tnuma: an incomplete and experimental policy for NUMA architectures\n");
 }
 
+
+/* Returns the PCI address of the first mlx5 ibv device, or NULL. */
+static char *nic_pci_default(void)
+{
+	struct ibv_device **dev_list;
+	static char buf[64];
+	char path[256], line[64];
+	FILE *f;
+	int i;
+
+	dev_list = ibv_get_device_list(NULL);
+	if (!dev_list)
+		return NULL;
+	for (i = 0; dev_list[i]; i++) {
+		if (strncmp(ibv_get_device_name(dev_list[i]), "mlx5", 4))
+			continue;
+		snprintf(path, sizeof(path),
+			 "/sys/class/infiniband/%s/device/uevent",
+			 ibv_get_device_name(dev_list[i]));
+		f = fopen(path, "r");
+		if (!f)
+			continue;
+		while (fgets(line, sizeof(line), f)) {
+			if (sscanf(line, "PCI_SLOT_NAME=%63s", buf) == 1) {
+				fclose(f);
+				ibv_free_device_list(dev_list);
+				return buf;
+			}
+		}
+		fclose(f);
+	}
+	ibv_free_device_list(dev_list);
+	return NULL;
+}
+
 int main(int argc, char *argv[])
 {
 	int i, ret;
+	char *default_nic_pci_addr;
+	const char *memcg_dir = NULL;
 
         mlockall(MCL_CURRENT | MCL_FUTURE);
 
@@ -165,11 +206,39 @@ int main(int argc, char *argv[])
 		sched_ops = &ias_ops;
 	}
 
+	/* Intel PCM pinned here does not know Sapphire Rapids (model 143);
+	 * memory-bandwidth monitoring is off by default on sr04/sr05. */
+	cfg.nobw = true;
+	cfg.ps_thresh_us = IAS_PS_CPU_THRESH_US;
+	cfg.ps_mem_low_mb = IAS_PS_MEM_LOW_MB;
+	/* Without an allow-list DPDK probes every vfio-bound device; on sr05
+	 * that is 16 QAT functions at ~6 s each. Default to the first mlx5. */
+	default_nic_pci_addr = nic_pci_default();
+	if (default_nic_pci_addr) {
+		nic_pci_addr_str = default_nic_pci_addr;
+		BUG_ON(pci_str_to_addr(nic_pci_addr_str, &nic_pci_addr));
+		log_info("defaulting nicpci to %s", nic_pci_addr_str);
+	}
+
 	for (i = 2; i < argc; i++) {
 		if (!strcmp(argv[i], "noht")) {
 			cfg.noht = true;
 		} else if (!strcmp(argv[i], "nobw")) {
 			cfg.nobw = true;
+		} else if (!strcmp(argv[i], "psextra")) {
+			cfg.psextra = true;
+		} else if (!strcmp(argv[i], "psthresh") && i + 1 < argc) {
+			cfg.ps_thresh_us = atoll(argv[++i]);
+			log_info("cpu pressure after %lu us of congestion",
+				 cfg.ps_thresh_us);
+		} else if (!strcmp(argv[i], "pshold") && i + 1 < argc) {
+			cfg.ps_hold_us = atoll(argv[++i]);
+			log_info("cpu pressure held %lu us after congestion",
+				 cfg.ps_hold_us);
+		} else if (!strcmp(argv[i], "memcg") && i + 1 < argc) {
+			memcg_dir = argv[++i];
+		} else if (!strcmp(argv[i], "psmemlow") && i + 1 < argc) {
+			cfg.ps_mem_low_mb = atoi(argv[++i]);
 		} else if (!strcmp(argv[i], "nops")) {
 			cfg.nops = true;
 		} else if (!strcmp(argv[i], "norp")) {
@@ -223,6 +292,9 @@ int main(int argc, char *argv[])
 			ARRAY_SIZE(iok_init_handlers));
 	if (ret)
 		return ret;
+
+	if (memcg_dir && ias_ps_memcg_init(memcg_dir))
+		return -EINVAL;
 
 	dataplane_loop();
 	return 0;

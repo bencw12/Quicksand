@@ -12,6 +12,8 @@
 #include <base/slab.h>
 #include <base/stddef.h>
 #include <base/tcache.h>
+#include <runtime/pressure.h>
+#include <runtime/runtime.h>
 #include <runtime/sync.h>
 #include <runtime/thread.h>
 
@@ -170,6 +172,87 @@ static void drain_overflow(struct kthread *l)
 	}
 }
 
+extern uint8_t *num_resource_pressure_handlers;
+extern struct thread **resource_pressure_handlers;
+
+/* see struct kthread's ps_reserved */
+static uint64_t lent_handler_runs, lent_other_runs;
+
+uint64_t runtime_lent_handler_runs(void) { return ACCESS_ONCE(lent_handler_runs); }
+uint64_t runtime_lent_other_runs(void) { return ACCESS_ONCE(lent_other_runs); }
+
+static inline bool kthread_lent(struct kthread *k)
+{
+	return k->ps_reserved;
+}
+
+static inline int pressure_handler_idx(thread_t *th)
+{
+	int i, n = ACCESS_ONCE(*num_resource_pressure_handlers);
+
+	for (i = 0; i < n; i++)
+		if (resource_pressure_handlers[i] == th)
+			return i;
+	return -1;
+}
+
+static inline bool is_pressure_handler(thread_t *th)
+{
+	return pressure_handler_idx(th) >= 0;
+}
+
+/* the lent kthread each pressure handler last ran on */
+#define LENT_MAX_HANDLERS 8
+static struct kthread *handler_home[LENT_MAX_HANDLERS];
+
+static inline bool lent_handling(void)
+{
+	return ACCESS_ONCE(resource_pressure_info->status) == HANDLING;
+}
+
+static void thread_ready_prepare(struct kthread *k, thread_t *th);
+static void update_oldest_tsc(struct kthread *k);
+
+/*
+ * psextra: a pressure handler woken on one of the app's kthreads goes back to
+ * the lent kthread it last ran on, which doesn't park while handling (see
+ * park_lent), so handlers stay off the app's cores and off each other's.
+ * Returns false, doing nothing, if @th isn't a handler, is already home, or
+ * its kthread has parked.
+ */
+static bool lent_ready_home(struct kthread *k, thread_t *th, bool k_locked)
+{
+	struct kthread *h;
+	int idx;
+
+	/* two lent kthreads holding their own locks mustn't wait on each other */
+	if (likely(!lent_kthreads) || (k_locked && kthread_lent(k)))
+		return false;
+	idx = pressure_handler_idx(th);
+	if (idx < 0 || idx >= LENT_MAX_HANDLERS)
+		return false;
+	h = ACCESS_ONCE(handler_home[idx]);
+	if (!h || h == k)
+		return false;
+
+	spin_lock(&h->lock);
+	if (h->parked) {
+		spin_unlock(&h->lock);
+		return false;
+	}
+	thread_ready_prepare(h, th);
+	if (unlikely(h->rq_head - h->rq_tail >= RUNTIME_RQ_SIZE)) {
+		list_add_tail(&h->rq_overflow, &th->link);
+	} else {
+		h->rq[h->rq_head % RUNTIME_RQ_SIZE] = th;
+		store_release(&h->rq_head, h->rq_head + 1);
+	}
+	ACCESS_ONCE(h->q_ptrs->rq_head)++;
+	update_oldest_tsc(h);
+	spin_unlock(&h->lock);
+	return true;
+}
+
 static bool work_available(struct kthread *k, uint64_t now_tsc)
 {
 #ifdef GC
@@ -267,11 +350,18 @@ void pause_local_migrating_threads(void)
 
 bool thread_is_rcu_held(thread_t *th, void *rcu);
 
+/* Instrumentation of the last prioritize_and_wait_rcu_readers(): us from its
+ * start until every kthread had filtered its run queue (ack) and until every
+ * kthread had re-admitted its deprioritized threads (total); the queued
+ * threads kept because they held the RCU (readers) or set aside (paused); and
+ * the owner proclets of the first kept readers. */
+struct prioritize_stats prioritize_stats;
+
 static void __prioritize_rcu_readers_locked(struct kthread *k)
 {
 	thread_t *th;
 	thread_t sentinel;
-	uint32_t i, avail, num_paused = 0;
+	uint32_t i, avail, num_paused = 0, num_kept = 0, slot;
 
 	assert_spin_lock_held(&k->lock);
 	avail = load_acquire(&k->rq_head) - k->rq_tail;
@@ -281,6 +371,11 @@ static void __prioritize_rcu_readers_locked(struct kthread *k)
 			num_paused++;
 			list_add_tail(&k->rq_deprioritized, &th->link);
 		} else {
+			num_kept++;
+			slot = atomic_fetch_and_add(&prioritize_stats.nowners, 1);
+			if (slot < PRIORITIZE_STATS_OWNERS)
+				prioritize_stats.owners[slot] =
+					th->nu_state.owner_proclet;
 			k->rq[k->rq_head % RUNTIME_RQ_SIZE] = th;
 	                ACCESS_ONCE(k->rq_head)++;
 		}
@@ -293,11 +388,15 @@ static void __prioritize_rcu_readers_locked(struct kthread *k)
 			if (!thread_is_rcu_held(th, global_prioritized_rcu)) {
 				num_paused++;
 				list_add_tail(&k->rq_deprioritized, &th->link);
-			} else
+			} else {
+				num_kept++;
 				list_add_tail(&k->rq_overflow, &th->link);
+			}
 		}
 	}
 
+	atomic_fetch_and_add(&prioritize_stats.readers, num_kept);
+	atomic_fetch_and_add(&prioritize_stats.paused, num_paused);
 	k->q_ptrs->rq_tail += num_paused;
 	store_release(&k->prioritize_req, false);
 }
@@ -407,6 +506,10 @@ static inline bool handle_preemptor(void)
 	return false;
 }
 
+static bool lent_filter_rq_locked(struct kthread *l);
+static bool steal_from_lent(struct kthread *l, struct kthread *r,
+			    uint64_t now_tsc);
+
 void shed_work(void)
 {
 	struct kthread *l = myk();
@@ -415,14 +518,20 @@ void shed_work(void)
 	thread_t *th;
 
 	spin_lock_np(&l->lock);
-	softirq_run_locked(l);
+	/* a lent kthread leaves its softirqs to the app's kthreads */
+	if (!kthread_lent(l))
+		softirq_run_locked(l);
+	else
+		lent_filter_rq_locked(l);
 
 	start_idx = rand_crc32c((uintptr_t)l);
 	for (i = 0;
-	     i < maxks && (l->rq_head != l->rq_tail || !list_empty(&l->rq_overflow));
+	     i < maxks && ((!kthread_lent(l) && l->rq_head != l->rq_tail) ||
+			   !list_empty(&l->rq_overflow));
 	     i++) {
 		r = ks[(start_idx + i) % maxks];
-		if (l == r || r->parked || !spin_try_lock(&r->lock))
+		if (l == r || r->parked || kthread_lent(r) ||
+		    !spin_try_lock(&r->lock))
 			continue;
 		if (unlikely(r->parked)) {
 			spin_unlock(&r->lock);
@@ -431,7 +540,8 @@ void shed_work(void)
 		prioritize_local_rcu_readers_locked();
 		pause_local_migrating_threads_locked();
 
-		num = MIN(l->rq_head - l->rq_tail,
+		num = kthread_lent(l) ? 0 :
+		      MIN(l->rq_head - l->rq_tail,
 			  RUNTIME_RQ_SIZE - (r->rq_head - r->rq_tail));
 		for (j = 0; j < num; j++)
 			r->rq[r->rq_head++ % RUNTIME_RQ_SIZE] =
@@ -464,6 +574,10 @@ static bool steal_work(struct kthread *l, struct kthread *r)
 
 	assert_spin_lock_held(&l->lock);
 	assert(l->rq_head == 0 && l->rq_tail == 0);
+
+	/* a lent kthread runs only handlers; take what it set aside */
+	if (unlikely(kthread_lent(r)))
+		return steal_from_lent(l, r, now_tsc);
 
 	if (unlikely(ACCESS_ONCE(r->pause_req)) &&
 	    !handle_pending_pause_req(r))
@@ -549,6 +663,86 @@ static bool steal_work(struct kthread *l, struct kthread *r)
 	return false;
 }
 
+/*
+ * psextra: leave only pressure handlers in a lent kthread's runqueue and park
+ * everything else on its overflow list, where the app's kthreads steal it
+ * (steal_work). Returns true if a handler is left to run.
+ */
+static bool lent_filter_rq_locked(struct kthread *l)
+{
+	thread_t *th, *keep[RUNTIME_RQ_SIZE];
+	struct list_head others;
+	unsigned int nkeep = 0, i;
+
+	assert_spin_lock_held(&l->lock);
+	list_head_init(&others);
+	while (l->rq_head != l->rq_tail) {
+		th = l->rq[l->rq_tail++ % RUNTIME_RQ_SIZE];
+		if (is_pressure_handler(th))
+			keep[nkeep++] = th;
+		else
+			list_add_tail(&others, &th->link);
+	}
+	while ((th = list_pop(&l->rq_overflow, thread_t, link))) {
+		if (is_pressure_handler(th) && nkeep < RUNTIME_RQ_SIZE)
+			keep[nkeep++] = th;
+		else
+			list_add_tail(&others, &th->link);
+	}
+	l->rq_head = l->rq_tail = 0;
+	for (i = 0; i < nkeep; i++)
+		l->rq[l->rq_head++] = keep[i];
+	list_append_list(&l->rq_overflow, &others);
+	update_oldest_tsc(l);
+	return nkeep > 0;
+}
+
+/* take the threads a lent kthread @r set aside (and its softirqs) */
+static bool steal_from_lent(struct kthread *l, struct kthread *r,
+			    uint64_t now_tsc)
+{
+	thread_t *th;
+	uint32_t n = 0;
+	bool ran;
+
+	if (unlikely(ACCESS_ONCE(r->pause_req)) &&
+	    !handle_pending_pause_req(r))
+		return false;
+	if (unlikely(ACCESS_ONCE(r->prioritize_req)) &&
+	    !handle_pending_prioritize_req(r))
+		return false;
+	if (list_empty_volatile(&r->rq_overflow) &&
+	    !(ACCESS_ONCE(r->parked) &&
+	      ACCESS_ONCE(r->rq_head) != ACCESS_ONCE(r->rq_tail)) &&
+	    !softirq_pending(r, now_tsc))
+		return false;
+	if (!spin_try_lock(&r->lock))
+		return false;
+
+	/* a parked lent kthread may hold a preempted app thread in its ring */
+	if (r->parked)
+		lent_filter_rq_locked(r);
+	while (n < RUNTIME_RQ_SIZE &&
+	       (th = list_pop(&r->rq_overflow, thread_t, link)))
+		l->rq[n++] = th;
+	if (n) {
+		ACCESS_ONCE(r->q_ptrs->rq_tail) += n;
+		update_oldest_tsc(r);
+		spin_unlock(&r->lock);
+		l->rq_head = n;
+		update_oldest_tsc(l);
+		ACCESS_ONCE(l->q_ptrs->rq_head) += n;
+		STAT(THREADS_STOLEN) += n;
+		return true;
+	}
+
+	ran = softirq_run_locked(r);
+	spin_unlock(&r->lock);
+	if (ran)
+		STAT(SOFTIRQS_STOLEN)++;
+	return ran;
+}
+
 static __noinline bool do_watchdog(struct kthread *l)
 {
 	bool work;
@@ -623,6 +817,14 @@ static __noreturn __noinline void schedule(void)
 		goto done;
 	}
 
+lent_check:
+	/* a lent kthread runs only pressure handlers, else it parks */
+	if (unlikely(kthread_lent(l))) {
+		if (lent_filter_rq_locked(l))
+			goto done;
+		goto park_lent;
+	}
+
 #ifdef GC
 	if (unlikely(get_gc_gen() != l->local_gc_gen))
 		gc_kthread_report(l);
@@ -657,6 +859,10 @@ again:
 	pause_local_migrating_threads_locked();
 	if (handle_preemptor()) {
 		goto update_accounting_and_done;
+	}
+	if (unlikely(kthread_lent(l))) {
+		dec_burning_cores_accounting();
+		goto park_lent;
 	}
 
 	/* then check for local softirqs */
@@ -726,6 +932,37 @@ again:
 	l->parked = false;
 	goto again;
 
+park_lent:
+	/* while handling, wait for a handler to come back here (lent_ready_home) */
+	if (lent_handling() && !preempt_cede_needed(l)) {
+		spin_unlock(&l->lock);
+		while (lent_handling() &&
+		       ACCESS_ONCE(l->rq_head) == ACCESS_ONCE(l->rq_tail) &&
+		       !preempt_cede_needed(l) && !ACCESS_ONCE(l->preemptor->th))
+			cpu_relax();
+		spin_lock(&l->lock);
+		prioritize_local_rcu_readers_locked();
+		pause_local_migrating_threads_locked();
+		if (handle_preemptor())
+			goto done;
+		goto lent_check;
+	}
+
+	/* nothing but a pressure handler may run here */
+	l->parked = true;
+	spin_unlock(&l->lock);
+	STAT(SCHED_CYCLES) += rdtsc() - start_tsc;
+	kthread_park(!preempt_cede_needed(l));
+	start_tsc = rdtsc();
+	iters = 0;
+	spin_lock(&l->lock);
+	l->parked = false;
+	prioritize_local_rcu_readers_locked();
+	pause_local_migrating_threads_locked();
+	if (handle_preemptor())
+		goto done;
+	goto lent_check;
+
 update_accounting_and_done:
 	dec_burning_cores_accounting();
 done:
@@ -734,9 +971,19 @@ done:
 	th = l->rq[l->rq_tail++ % RUNTIME_RQ_SIZE];
 	ACCESS_ONCE(l->q_ptrs->rq_tail)++;
 	l->curr_th = th;
+	if (unlikely(kthread_lent(l))) {
+		int idx = pressure_handler_idx(th);
+
+		if (idx >= 0 && idx < LENT_MAX_HANDLERS)
+			ACCESS_ONCE(handler_home[idx]) = l;
+		if (idx >= 0)
+			__atomic_fetch_add(&lent_handler_runs, 1, __ATOMIC_RELAXED);
+		else
+			__atomic_fetch_add(&lent_other_runs, 1, __ATOMIC_RELAXED);
+	}
 
 	/* move overflow tasks into the runqueue */
-	if (unlikely(!list_empty(&l->rq_overflow)))
+	if (unlikely(!list_empty(&l->rq_overflow)) && !kthread_lent(l))
 		drain_overflow(l);
 
 	update_oldest_tsc(l);
@@ -809,6 +1056,7 @@ static __always_inline void enter_schedule(thread_t *curth)
 
 	/* slow path: switch from the uthread stack to the runtime stack */
 	if (k->rq_head == k->rq_tail ||
+	    kthread_lent(k) ||
 	    preempt_cede_needed(k) ||
 	    has_pending_prioritize_req(k) ||
 	    has_pending_pause_req(k) ||
@@ -924,6 +1172,9 @@ void thread_ready_locked(thread_t *th)
 	assert_preempt_disabled();
 	assert_spin_lock_held(&k->lock);
 
+	/* a lent kthread never waits on another kthread's lock, so no deadlock */
+	if (unlikely(lent_kthreads) && lent_ready_home(k, th, true))
+		return;
 	thread_ready_prepare(k, th);
 	if (unlikely(k->rq_head - k->rq_tail >= RUNTIME_RQ_SIZE)) {
 		assert(k->rq_head - k->rq_tail == RUNTIME_RQ_SIZE);
@@ -983,6 +1234,10 @@ void thread_ready_head(thread_t *th)
 	thread_t *oldestth;
 
 	k = getk();
+	if (unlikely(lent_kthreads) && lent_ready_home(k, th, false)) {
+		putk();
+		return;
+	}
 	thread_ready_prepare(k, th);
 	spin_lock(&k->lock);
 	if (k->rq_head != k->rq_tail)
@@ -1012,6 +1267,10 @@ void thread_ready(thread_t *th)
 	uint32_t rq_tail;
 
 	k = getk();
+	if (unlikely(lent_kthreads) && lent_ready_home(k, th, false)) {
+		putk();
+		return;
+	}
 	spin_lock(&k->lock);
 	thread_ready_prepare(k, th);
 	rq_tail = load_acquire(&k->rq_tail);
@@ -1461,6 +1720,61 @@ void pause_migrating_ths_main(void *owner_proclet)
 	}
 }
 
+/*
+ * pause_migrating_ths_main() and pause_migrating_ths_aux() in one thread, for
+ * a migrator without auxiliary handlers: request the pause, then do the
+ * pausing that the aux handler would, interrupting every core if some kthread
+ * still hasn't paused after RUNTIME_PAUSE_THS_MAX_WAIT_US.
+ */
+void pause_migrating_ths_single(void *owner_proclet)
+{
+	int i, last = 0;
+	bool done, intr_all_cores = false;
+	cpu_set_t mask;
+	struct kthread *k;
+	uint64_t wait_start_us;
+
+	for (i = 0; i < maxks; i++)
+		ks[i]->pause_req = true;
+	pause_req_owner_proclet = owner_proclet;
+	store_release(&global_pause_req_mask, true);
+
+	CPU_ZERO(&mask);
+	for (i = 0; i < maxks; i++) {
+		k = ks[i];
+		if (ACCESS_ONCE(k->pause_req) && !can_handle_pause_req(k))
+			kthread_enqueue_yield_intr(&mask, k);
+	}
+	kthread_send_yield_intrs(&mask);
+
+	wait_start_us = microtime();
+retry:
+	i = last;
+	done = true;
+	for (; i < maxks; i++) {
+		if (ACCESS_ONCE(ks[i]->pause_req) &&
+		    !handle_pending_pause_req(ks[i])) {
+			if (done) {
+				last = i;
+				done = false;
+			}
+		} else if (!list_empty(&ks[i]->migrating_ths)) {
+			list_append_list(&all_migrating_ths,
+					 &ks[i]->migrating_ths);
+		}
+	}
+	if (!done) {
+		if (!intr_all_cores &&
+		    microtime() - wait_start_us >= RUNTIME_PAUSE_THS_MAX_WAIT_US) {
+			kthread_yield_all_cores();
+			intr_all_cores = true;
+		}
+		cpu_relax();
+		goto retry;
+	}
+	store_release(&global_pause_req_mask, false);
+}
+
 uint64_t thread_get_rsp(thread_t *th) { return th->nu_state.tf.rsp; }
 
 void *thread_get_nu_state(thread_t *th, size_t *nu_state_size)
@@ -1571,18 +1885,31 @@ inline bool thread_is_rcu_held(thread_t *th, void *rcu) {
 void prioritize_and_wait_rcu_readers(void *rcu)
 {
 	int i;
+	bool acked = false;
+	uint64_t start_us = microtime();
 
+	atomic_write(&prioritize_stats.readers, 0);
+	atomic_write(&prioritize_stats.paused, 0);
+	atomic_write(&prioritize_stats.nowners, 0);
 	for (i = 0; i < maxks; i++) {
 		ks[i]->prioritize_req = true;
 	}
 	store_release(&global_prioritized_rcu, rcu);
 	kthread_yield_all_cores();
-        prioritize_local_rcu_readers();
+	prioritize_local_rcu_readers();
 retry:
+	if (!acked) {
+		for (i = 0; i < maxks; i++)
+			if (ACCESS_ONCE(ks[i]->prioritize_req))
+				goto retry;
+		acked = true;
+		prioritize_stats.ack_us = microtime() - start_us;
+	}
 	for (i = 0; i < maxks; i++)
 		if (ACCESS_ONCE(ks[i]->prioritize_req) ||
 		    !list_empty_volatile(&ks[i]->rq_deprioritized))
 			goto retry;
+	prioritize_stats.total_us = microtime() - start_us;
 	store_release(&global_prioritized_rcu, NULL);
 }
 

@@ -94,6 +94,9 @@ extern struct socket socket_state[NNUMA];
 
 extern int sched_run_on_core(struct proc *p, unsigned int core);
 extern int sched_idle_on_core(uint32_t mwait_hint, unsigned int core);
+extern int sched_run_reserved_on_core(struct proc *p, unsigned int core,
+				      void *handler, uint64_t ready_tsc,
+				      struct thread **thp);
 extern int sched_yield_on_core(unsigned int core);
 extern struct thread *sched_get_thread_on_core(unsigned int core);
 extern int sched_request_cooperative_cede(unsigned int core);

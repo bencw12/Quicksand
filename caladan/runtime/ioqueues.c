@@ -2,6 +2,7 @@
  * ioqueues.c
  */
 
+#include <stdio.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <string.h>
@@ -120,9 +121,11 @@ static size_t estimate_shm_space(void)
 	ret = align_up(ret, PGSIZE_2MB);
 
 #ifdef DIRECTPATH
-	// mlx5 directpath
+	// mlx5 directpath: rdma-core carves each queue's CQ, WQ/SQ rings and
+	// doorbells out of this region in 4 KiB-aligned pieces (simple_alloc),
+	// roughly 150 KiB per kthread. A fixed 8 MiB ran out at 54 kthreads.
 	if (cfg_directpath_enabled)
-		ret += PGSIZE_2MB * 4;
+		ret += PGSIZE_2MB * 4 + align_up(maxks * 256UL * 1024UL, PGSIZE_2MB);
 #endif
 
 #ifdef DIRECT_STORAGE
@@ -349,6 +352,9 @@ int ioqueues_init_thread(void)
 
 	struct thread_spec *ts = &iok.threads[myk()->kthread_idx];
 	ts->tid = tid;
+	/* Nu runs the runtime at log_level 0, so print directly */
+	fprintf(stderr, "kthread %d: tid %d%s\n", myk()->kthread_idx, tid,
+		 myk()->ps_reserved ? " (reserved for pressure handlers)" : "");
 
 	ret = shm_init_lrpc_in(r, &ts->rxq, &myk()->rxq);
 	BUG_ON(ret);

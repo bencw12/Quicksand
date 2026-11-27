@@ -2,6 +2,7 @@
  * kthread.c - support for adding and removing kernel threads
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -24,6 +25,7 @@
 DEFINE_SPINLOCK(klock);
 /* the maximum number of kthreads */
 unsigned int maxks;
+bool lent_kthreads;
 /* the total number of attached kthreads (i.e. the size of @ks) */
 static unsigned int nrks;
 /* the number of busy spinning kthreads (threads that don't park) */
@@ -65,6 +67,22 @@ static struct kthread *allock(void)
 	return k;
 }
 
+/* CALADAN_PS_RESERVED_KTHREADS, see struct kthread */
+static unsigned int ps_reserved_kthreads(void)
+{
+	static int n = -1;
+	const char *s;
+
+	if (n < 0) {
+		s = getenv("CALADAN_PS_RESERVED_KTHREADS");
+		n = s ? atoi(s) : 0;
+		if (n)
+			fprintf(stderr, "kthread: the last %d of %d kthreads only run "
+				 "pressure handlers\n", n, maxks);
+	}
+	return n;
+}
+
 /**
  * kthread_init_thread - initializes state for the kthread
  *
@@ -78,6 +96,9 @@ int kthread_init_thread(void)
 
 	spin_lock_np(&klock);
 	mykthread->kthread_idx = nrks;
+	mykthread->ps_reserved = nrks + ps_reserved_kthreads() >= maxks;
+	if (mykthread->ps_reserved)
+		lent_kthreads = true;
 	ks[nrks++] = mykthread;
 	assert(nrks <= maxks);
 	spin_unlock_np(&klock);

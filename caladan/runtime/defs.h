@@ -449,6 +449,12 @@ struct kthread {
 	bool                    prioritize_req;
 	uint64_t                last_softirq_tsc;
 	bool                    runtime_preempt_req;
+	/*
+	 * Runs nothing but resource pressure handlers, which the iokernel
+	 * starts on it (CALADAN_PS_RESERVED_KTHREADS, with iokernel option
+	 * psextra): the last that many kthreads.
+	 */
+	bool			ps_reserved;
 
 	/* 12th cache-line, statistics counters */
 	uint64_t		stats[STAT_NR];
@@ -523,6 +529,8 @@ static inline void clear_preempt_yield_needed(struct kthread *k)
 DECLARE_SPINLOCK(klock);
 extern unsigned int spinks;
 extern unsigned int maxks;
+/* psextra: some kthreads only run pressure handlers (ps_reserved) */
+extern bool lent_kthreads;
 extern unsigned int guaranteedks;
 extern struct kthread *ks[NCPU];
 extern bool cfg_prio_is_lc;

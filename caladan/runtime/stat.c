@@ -4,6 +4,8 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 
 #include <base/stddef.h>
 #include <base/log.h>
@@ -220,6 +222,37 @@ static void stat_worker_udp(void *arg)
 	}
 }
 
+/*
+ * If CALADAN_STAT_LOG names a file, append the summed scheduler and network
+ * counters to it every 200 ms: wall-clock us, tsc, program_cycles, sched_cycles, parks,
+ * rx_packets, tx_packets, rx_bytes, tx_bytes. program_cycles is time running
+ * uthreads; sched_cycles is time in the scheduler loop (polling, stealing,
+ * idle spinning before parking).
+ */
+static void stat_file_logger(void *arg)
+{
+	FILE *f = arg;
+	struct timespec ts;
+	uint64_t s[STAT_NR];
+	int i, j;
+
+	fprintf(f, "# cycles_per_us %d\n", cycles_per_us);
+	while (true) {
+		memset(s, 0, sizeof(s));
+		for (i = 0; i < maxks; i++)
+			for (j = 0; j < STAT_NR; j++)
+				s[j] += ks[i]->stats[j];
+		clock_gettime(CLOCK_REALTIME, &ts);
+		fprintf(f, "%lu %lu %lu %lu %lu %lu %lu %lu %lu\n",
+			ts.tv_sec * 1000000UL + ts.tv_nsec / 1000, rdtsc(),
+			s[STAT_PROGRAM_CYCLES], s[STAT_SCHED_CYCLES], s[STAT_PARKS],
+			s[STAT_RX_PACKETS], s[STAT_TX_PACKETS], s[STAT_RX_BYTES],
+			s[STAT_TX_BYTES]);
+		fflush(f);
+		timer_sleep(200 * ONE_MS);
+	}
+}
+
 /**
  * stat_init_late - starts the stat responder thread
  *
@@ -229,9 +262,21 @@ int stat_init_late(void)
 {
 	int ret;
 
+	const char *log_path = getenv("CALADAN_STAT_LOG");
 	ret = thread_spawn(stat_tcp_server, NULL);
 	if (ret)
 		return ret;
+
+	if (log_path) {
+		FILE *f = fopen(log_path, "w");
+		if (!f) {
+			log_err("stat: can't open %s", log_path);
+		} else {
+			ret = thread_spawn(stat_file_logger, f);
+			if (ret)
+				return ret;
+		}
+	}
 
 	return thread_spawn(stat_worker_udp, NULL);
 }

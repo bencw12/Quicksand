@@ -51,8 +51,14 @@ REGISTER_CFG(directpath_pci_handler);
 
 size_t directpath_rx_buf_pool_sz(unsigned int nrqs)
 {
-	size_t buflen = MBUF_DEFAULT_LEN;
+	size_t buflen = MBUF_DEFAULT_LEN, needed;
 	buflen *= MAX(8, guaranteedks) * (16 * RQ_NUM_DESC) * 2UL;
+	/* Every one of the nrqs queues posts RQ_NUM_DESC buffers of the real,
+	 * MTU-sized buffer at init. The formula above ignored nrqs and ran out
+	 * at 54 kthreads with MTU 9000 (sr04/sr05, 56 cores). Keep its size
+	 * where it was enough, and otherwise leave four fills per queue. */
+	needed = (size_t)directpath_get_buf_size() * nrqs * RQ_NUM_DESC * 4UL;
+	buflen = MAX(buflen, needed);
 	return align_up(buflen, PGSIZE_2MB);
 }
 

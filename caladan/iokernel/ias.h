@@ -11,6 +11,9 @@
  */
 
 struct ias_data {
+	/* memcg mode: whether the proc runs inside the watched cgroup */
+	unsigned int		memcg_checked:1;
+	unsigned int		in_memcg:1;
 	struct proc		*p;
 	unsigned int		is_congested:1;
 	unsigned int		is_bwlimited:1;
@@ -44,6 +47,11 @@ struct ias_data {
 	bool                    react_cpu_pressure;
 	/* used for monitoring the duration of cpu pressure */
 	uint64_t                cpu_pressure_start_us;
+	/* when the process was last congested (see cfg.ps_hold_us) */
+	uint64_t                cpu_pressure_last_us;
+	/* for the "ps: cpu pressure" log lines, see ias_ps_poll() */
+	uint64_t                cpu_pressure_resets;
+	bool                    cpu_pressure_start_logged;
 };
 
 extern struct list_head all_procs;
@@ -64,6 +72,9 @@ extern bool ias_can_add_kthread(struct ias_data *sd, bool ignore_ht_punish_cores
 extern int ias_add_kthread(struct ias_data *sd);
 extern int ias_add_kthread_on_core(unsigned int core);
 extern int ias_run_kthread_on_core(struct ias_data *sd, unsigned int core);
+extern int ias_run_reserved_kthread(struct ias_data *sd, void *handler,
+				    uint64_t ready_tsc, struct thread **thp);
+extern unsigned int ias_num_cores_can_take(struct ias_data *sd);
 
 
 /*

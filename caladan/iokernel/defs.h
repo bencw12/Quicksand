@@ -26,7 +26,11 @@
 struct iokernel_cfg {
 	bool	noht; /* disable hyperthreads */
 	bool	nobw; /* disable bandwidth controller */
+	bool	psextra; /* run pressure handlers on extra cores, see ias_ps.c */
+	uint64_t ps_thresh_us; /* congestion before CPU pressure is set */
+	uint64_t ps_hold_us; /* CPU pressure kept this long after congestion */
 	bool    nops; /* disable resource pressure controller */
+	uint32_t ps_mem_low_mb; /* memory pressure below this many free MB */
 	bool    norp; /* disable resource reporting controller */
 	bool	ias_prefer_selfpair; /* prefer self-pairings */
 	float	ias_bw_limit; /* IAS bw limit, (MB/s) */
@@ -34,6 +38,7 @@ struct iokernel_cfg {
 };
 
 extern struct iokernel_cfg cfg;
+extern int ias_ps_memcg_init(const char *dir);
 
 
 /*
@@ -82,6 +87,8 @@ struct timer {
 
 struct thread {
 	bool			active;
+	/* psextra: only runs pressure handlers, see ias_ps.c */
+	bool			ps_reserved;
 	struct proc		*p;
 	struct lrpc_chan_out	rxq;
 	struct lrpc_chan_in	txpktq;

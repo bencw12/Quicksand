@@ -153,6 +153,14 @@ class TcpConn : public NetConn {
     return new TcpConn(c);
   }
 
+  // Same, but sets *err to the error if it fails.
+  static TcpConn *DialAffinity(unsigned int cpu, netaddr raddr, int *err) {
+    tcpconn_t *c;
+    *err = tcp_dial_affinity_dscp(cpu, raddr, &c, DEFAULT_DSCP);
+    if (*err) return nullptr;
+    return new TcpConn(c);
+  }
+
   // Creates a new TCP connection with affinity to another TCP connection.
   static TcpConn *DialAffinity(TcpConn *cin, netaddr raddr,
                                uint8_t dscp = DEFAULT_DSCP) {

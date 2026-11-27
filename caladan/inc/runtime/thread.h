@@ -89,7 +89,18 @@ extern bool thread_has_been_migrated(void);
 extern uint64_t thread_get_rsp(thread_t *th);
 extern void pause_migrating_ths_main(void *owner_proclet);
 extern void pause_migrating_ths_aux(void);
+extern void pause_migrating_ths_single(void *owner_proclet);
+/* times a reserved kthread ran a pressure handler / anything else */
+extern uint64_t runtime_lent_handler_runs(void);
+extern uint64_t runtime_lent_other_runs(void);
 extern void prioritize_and_wait_rcu_readers(void *rcu);
+#define PRIORITIZE_STATS_OWNERS 16
+struct prioritize_stats {
+	uint64_t ack_us, total_us;
+	atomic_t readers, paused, nowners;
+	void *owners[PRIORITIZE_STATS_OWNERS];
+};
+extern struct prioritize_stats prioritize_stats;
 extern void *thread_get_nu_state(thread_t *th, size_t *nu_state_size);
 extern thread_t *thread_restore(void *nu_state);
 extern void thread_free(thread_t *th);

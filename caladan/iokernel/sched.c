@@ -72,16 +72,27 @@ static void sched_steer_flows(struct proc *p)
 	struct thread *th;
 	int i, j = 0;
 
+	struct thread *to[NCPU];
+	int n = 0;
+
 	/* don't do anything if zero threads are active */
 	if (p->active_thread_count == 0)
 		return;
+
+	/* psextra: steer no flows to reserved kthreads, unless they're all */
+	for (i = 0; i < p->active_thread_count; i++)
+		if (!p->active_threads[i]->ps_reserved)
+			to[n++] = p->active_threads[i];
+	if (n == 0)
+		for (i = 0; i < p->active_thread_count; i++)
+			to[n++] = p->active_threads[i];
 
 	/* clear the flow table */
 	memset(p->flow_tbl, 0xFF, sizeof(p->flow_tbl));
 
 	/* first assign the identity rxq to each active thread */
-	for (i = 0; i < p->active_thread_count; i++) {
-		ptrdiff_t idx = p->active_threads[i] - p->threads;
+	for (i = 0; i < n; i++) {
+		ptrdiff_t idx = to[i] - p->threads;
 		p->flow_tbl[idx] = idx;
 	}
 
@@ -89,7 +100,7 @@ static void sched_steer_flows(struct proc *p)
 	for (i = 0; i < p->thread_count; i++) {
 		if (p->flow_tbl[i] != UINT_MAX)
 			continue;
-		th = p->active_threads[j++ % p->active_thread_count];
+		th = to[j++ % n];
 		p->flow_tbl[i] = th - p->threads;
 	}
 }
@@ -129,20 +140,24 @@ static struct thread *sched_pick_kthread(struct proc *p, unsigned int core)
 
 	/* first try to find a thread that last ran on this core */
 	list_for_each(&p->idle_threads, th, idle_link) {
-		if (th->core == core)
+		if (th->core == core && !th->ps_reserved)
 			return th;
 	}
 
 	if (!cfg.noht) {
 		/* then try to find a thread that last ran on this core's sibling */
 		list_for_each(&p->idle_threads, th, idle_link) {
-			if (th->core == sched_siblings[core])
+			if (th->core == sched_siblings[core] && !th->ps_reserved)
 				return th;
 		}
 	}
 
 	/* finally pick the least recently used thread (to avoid thrashing) */
-	return list_tail(&p->idle_threads, struct thread, idle_link);
+	list_for_each_rev(&p->idle_threads, th, idle_link) {
+		if (!th->ps_reserved)
+			return th;
+	}
+	return NULL;
 }
 
 static int
@@ -205,6 +220,43 @@ int sched_run_on_core(struct proc *p, unsigned int core)
 
 	/* issue the command to run the thread */
 	return __sched_run(s, th, core);
+}
+
+/**
+ * sched_run_reserved_on_core - starts @handler on one of @p's idle reserved
+ * kthreads (psextra), on @core; the handler is in place before the kthread
+ * wakes, so it's the first thing it runs
+ * @thp: set to the kthread
+ *
+ * Returns 0 if successful, otherwise fail.
+ */
+int sched_run_reserved_on_core(struct proc *p, unsigned int core,
+			       void *handler, uint64_t ready_tsc,
+			       struct thread **thp)
+{
+	struct core_state *s = &state[core];
+	struct thread *th, *pick = NULL;
+
+	if (unlikely(core >= NCPU || !bitmap_test(sched_allowed_cores, core)))
+		return -EINVAL;
+	list_for_each(&p->idle_threads, th, idle_link) {
+		if (!th->ps_reserved || th->preemptor->th)
+			continue;
+		if (!pick || th->core == core)
+			pick = th;
+		if (th->core == core)
+			break;
+	}
+	if (!pick)
+		return -ENOENT;
+
+	pick->preemptor->th = handler;
+	pick->preemptor->ready_tsc = ready_tsc;
+	barrier();
+	proc_get(pick->p);
+	sched_enable_kthread(pick, core);
+	*thp = pick;
+	return __sched_run(s, pick, core);
 }
 
 /**

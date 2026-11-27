@@ -322,6 +322,44 @@ static unsigned int ias_choose_core(struct ias_data *sd)
 }
 
 /**
+ * ias_run_reserved_kthread - start @handler on one of @sd's reserved kthreads
+ * (psextra), on the best core @sd can take, ignoring its thread limit
+ * @thp: set to the kthread
+ *
+ * Returns 0 if successful.
+ */
+int ias_run_reserved_kthread(struct ias_data *sd, void *handler,
+			     uint64_t ready_tsc, struct thread **thp)
+{
+	unsigned int core = ias_choose_core(sd);
+	int ret;
+
+	if (core == NCPU)
+		return -ENOENT;
+	ret = sched_run_reserved_on_core(sd->p, core, handler, ready_tsc, thp);
+	if (ret)
+		return ret;
+
+	ias_cleanup_core(core);
+	cores[core] = sd;
+	ias_gen[core]++;
+	bitmap_clear(ias_idle_cores, core);
+	sd->threads_active++;
+	return 0;
+}
+
+/* the number of cores @sd could take now */
+unsigned int ias_num_cores_can_take(struct ias_data *sd)
+{
+	unsigned int core, tmp, n = 0;
+
+	sched_for_each_allowed_core(core, tmp)
+		if (ias_can_preempt_core(sd, core))
+			n++;
+	return n;
+}
+
+/**
  * ias_can_add_kthread - checks if a core can be added to a process
  * @sd: the process to check
  * @ignore_ht_punish_cores: exclude cores that may be pending HT punishment
