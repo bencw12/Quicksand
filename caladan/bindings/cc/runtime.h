@@ -43,6 +43,12 @@ inline unsigned int RuntimeGlobalIdleCores() {
   return runtime_global_idle_cores();
 }
 
+// Cores held by best-effort runtimes that this (LC) runtime may take.
+inline unsigned int RuntimeBECores() { return runtime_be_cores(); }
+
+// Extra cores wanted while receiving migrated proclets; 0 ends the request.
+inline void RuntimeSetRxCores(unsigned int n) { runtime_set_rx_cores(n); }
+
 inline unsigned int RuntimeToReleaseMemMbs() {
   return runtime_to_release_mem_mbs();
 }

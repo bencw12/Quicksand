@@ -1,4 +1,5 @@
 
+#include <stdlib.h>
 #include <base/kref.h>
 #include <base/mempool.h>
 #include <runtime/sync.h>
@@ -58,6 +59,10 @@ size_t directpath_rx_buf_pool_sz(unsigned int nrqs)
 	 * at 54 kthreads with MTU 9000 (sr04/sr05, 56 cores). Keep its size
 	 * where it was enough, and otherwise leave four fills per queue. */
 	needed = (size_t)directpath_get_buf_size() * nrqs * RQ_NUM_DESC * 4UL;
+	/* Density experiment: CALADAN_SMALL_RX_POOL=1 sizes the pool by queues
+	 * (needed), dropping the 8-core minimum of the formula above. */
+	if (getenv("CALADAN_SMALL_RX_POOL"))
+		return align_up(needed, PGSIZE_2MB);
 	buflen = MAX(buflen, needed);
 	return align_up(buflen, PGSIZE_2MB);
 }

@@ -168,6 +168,7 @@ static struct proc *control_create_proc(mem_key_t key, size_t len,
 	p->resource_pressure_info->last_us = 0;
 	p->resource_pressure_info->to_release_mem_mbs = 0;
 	p->resource_pressure_info->cpu_pressure = false;
+	p->resource_pressure_info->rx_num_cores = 0;
 	p->resource_pressure_info->status = HANDLING;
 
 	p->resource_reporting =
@@ -588,6 +589,9 @@ int control_init(void)
 	memset(&addr, 0x0, sizeof(struct sockaddr_un));
 	addr.sun_family = AF_UNIX;
 	strncpy(addr.sun_path, CONTROL_SOCK_PATH, sizeof(addr.sun_path) - 1);
+	if (caladan_instance())
+		snprintf(addr.sun_path + 1, sizeof(addr.sun_path) - 1, "iok%d",
+			 caladan_instance());
 
 	sfd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (sfd == -1) {

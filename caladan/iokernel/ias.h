@@ -47,6 +47,8 @@ struct ias_data {
 	bool                    react_cpu_pressure;
 	/* used for monitoring the duration of cpu pressure */
 	uint64_t                cpu_pressure_start_us;
+	/* lcfirst: active threads when receiving began, -1 if not receiving */
+	int                     rx_base;
 	/* when the process was last congested (see cfg.ps_hold_us) */
 	uint64_t                cpu_pressure_last_us;
 	/* for the "ps: cpu pressure" log lines, see ias_ps_poll() */
@@ -74,6 +76,8 @@ extern int ias_add_kthread_on_core(unsigned int core);
 extern int ias_run_kthread_on_core(struct ias_data *sd, unsigned int core);
 extern int ias_run_reserved_kthread(struct ias_data *sd, void *handler,
 				    uint64_t ready_tsc, struct thread **thp);
+extern int ias_add_be_kthread(struct ias_data *sd);
+extern unsigned int ias_num_be_cores(struct ias_data *sd);
 extern unsigned int ias_num_cores_can_take(struct ias_data *sd);
 
 

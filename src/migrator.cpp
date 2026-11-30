@@ -973,6 +973,13 @@ void Migrator::load(rt::TcpConn *c) {
   auto [remote_mem_pressure, tasks] = load_proclet_migration_tasks(c);
   populate_proclets(tasks);
 
+  // Receiving takes kTransmitProcletNumThreads polling kthreads. Ask the
+  // IOKernel for as many extra ones; it only honours this under lcfirst.
+  struct RxCores {
+    RxCores() { rt::RuntimeSetRxCores(kTransmitProcletNumThreads); }
+    ~RxCores() { rt::RuntimeSetRxCores(0); }
+  } rx_cores;
+
   auto local_free_cores = get_runtime()->resource_reporter()->get_free_cores();
   bool approval = true;
   for (auto it = tasks.begin(); it != tasks.end(); ++it) {

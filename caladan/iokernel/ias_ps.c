@@ -301,6 +301,37 @@ static uint64_t ps_wall_us(void)
 	return ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
 }
 
+/*
+ * lcfirst: whether @sd's congestion must not cause migration. A BE task is
+ * just slower. An LC task migrates only when the machine has nothing left for
+ * it: no idle core and no BE core it may take.
+ */
+static bool ias_ps_can_absorb(struct ias_data *sd)
+{
+	if (!cfg.lcfirst)
+		return false;
+	return !sd->is_lc || ias_num_idle_cores || ias_num_be_cores(sd);
+}
+
+/*
+ * lcfirst: while an LC runtime receives proclets its receiver threads poll
+ * with preemption off, taking kthreads from its requests. Give it that many
+ * extra kthreads on idle or BE cores.
+ */
+static void ias_ps_poll_rx(struct ias_data *sd)
+{
+	unsigned int n = ACCESS_ONCE(sd->p->resource_pressure_info->rx_num_cores);
+
+	if (!n || !sd->is_lc) {
+		sd->rx_base = -1;
+		return;
+	}
+	if (sd->rx_base < 0)
+		sd->rx_base = sd->threads_active;
+	if (sd->threads_active < sd->rx_base + (int)n)
+		ias_add_be_kthread(sd);
+}
+
 void ias_ps_poll(void)
 {
 	static bool was_low;
@@ -347,6 +378,9 @@ void ias_ps_poll(void)
 		}
 		congestion->free_mem_mbs = MAX(0, proc_free_mbs);
 		congestion->idle_num_cores = ias_num_idle_cores;
+		congestion->be_num_cores = cfg.lcfirst ? ias_num_be_cores(sd) : 0;
+		if (cfg.lcfirst)
+			ias_ps_poll_rx(sd);
 		has_pressure = false;
 
 		if (pressure->mock) {
@@ -364,7 +398,7 @@ void ias_ps_poll(void)
 
 		/* CPU pressure. */
 		if (sd->react_cpu_pressure) {
-			if (sd->is_congested) {
+			if (sd->is_congested && !ias_ps_can_absorb(sd)) {
 				sd->cpu_pressure_last_us = now_us;
 				if (!sd->cpu_pressure_start_us)
 					sd->cpu_pressure_start_us = now_us;

@@ -137,6 +137,8 @@ bench_sharded_unordered_map_src = bench/bench_sharded_unordered_map.cpp
 bench_sharded_unordered_map_obj = $(bench_sharded_unordered_map_src:.cpp=.o)
 bench_sharded_vector_src = bench/bench_sharded_vector.cpp
 bench_sharded_vector_obj = $(bench_sharded_vector_src:.cpp=.o)
+bench_lcfirst_src = bench/bench_lcfirst.cpp
+bench_lcfirst_obj = $(bench_lcfirst_src:.cpp=.o)
 bench_cpu_overloaded_src = bench/bench_cpu_overloaded.cpp
 bench_cpu_overloaded_obj = $(bench_cpu_overloaded_src:.cpp=.o)
 bench_sharded_sorter_src = bench/bench_sharded_sorter.cpp
@@ -291,6 +293,8 @@ bin/bench_sharded_unordered_map: $(bench_sharded_unordered_map_obj) $(librt_libs
 	$(LDXX) -o $@ $(bench_sharded_unordered_map_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
 bin/bench_sharded_vector: $(bench_sharded_vector_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)
 	$(LDXX) -o $@ $(bench_sharded_vector_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
+bin/bench_lcfirst: $(bench_lcfirst_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)
+	$(LDXX) -o $@ $(bench_lcfirst_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
 bin/bench_cpu_overloaded: $(bench_cpu_overloaded_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)
 	$(LDXX) -o $@ $(bench_cpu_overloaded_obj) $(lib_obj) $(librt_libs) $(RUNTIME_LIBS) $(LDFLAGS)
 bin/bench_sharded_sorter: $(bench_sharded_sorter_obj) $(librt_libs) $(RUNTIME_DEPS) $(lib_obj)

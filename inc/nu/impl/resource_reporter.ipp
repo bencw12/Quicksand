@@ -6,9 +6,11 @@
 namespace nu {
 
 inline float ResourceReporter::get_free_cores() const {
-  return std::min(rt::RuntimeGlobalIdleCores(), rt::RuntimeMaxCores() -
-                                                    rt::RuntimeActiveCores() +
-                                                    rt::RuntimeBurningCores());
+  // RuntimeBECores() is 0 unless the IOKernel runs with lcfirst.
+  return std::min<unsigned int>(
+      rt::RuntimeGlobalIdleCores() + rt::RuntimeBECores(),
+      rt::RuntimeMaxCores() - rt::RuntimeActiveCores() +
+          rt::RuntimeBurningCores());
 }
 
 inline float ResourceReporter::get_free_mem_mbs() const {

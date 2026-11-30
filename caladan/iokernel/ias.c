@@ -76,6 +76,7 @@ static int ias_attach(struct proc *p, struct sched_spec *sched_cfg)
 	sd->qdelay_us = sched_cfg->qdelay_us;
 	sd->quantum_us = sched_cfg->quantum_us;
 	sd->threads_active = 0;
+	sd->rx_base = -1;
 	p->policy_data = (unsigned long)sd;
 	list_add(&all_procs, &sd->all_link);
 
@@ -357,6 +358,43 @@ unsigned int ias_num_cores_can_take(struct ias_data *sd)
 		if (ias_can_preempt_core(sd, core))
 			n++;
 	return n;
+}
+
+/* lcfirst: the number of cores BE tasks hold that @sd could take now */
+unsigned int ias_num_be_cores(struct ias_data *sd)
+{
+	unsigned int core, tmp, n = 0;
+
+	if (!sd->is_lc)
+		return 0;
+	sched_for_each_allowed_core(core, tmp)
+		if (cores[core] && !cores[core]->is_lc &&
+		    ias_can_preempt_core(sd, core))
+			n++;
+	return n;
+}
+
+/*
+ * lcfirst: run one more kthread of @sd on an idle core or a BE-held one,
+ * never on a core another LC task holds. Returns 0 if successful.
+ */
+int ias_add_be_kthread(struct ias_data *sd)
+{
+	unsigned int core, tmp, best = NCPU;
+
+	if (sd->threads_active >= sd->threads_limit)
+		return -ENOENT;
+	sched_for_each_allowed_core(core, tmp) {
+		if (!ias_can_preempt_core(sd, core))
+			continue;
+		if (!cores[core]) {
+			best = core;
+			break;
+		}
+		if (!cores[core]->is_lc && best == NCPU)
+			best = core;
+	}
+	return best == NCPU ? -ENOENT : ias_run_kthread_on_core(sd, best);
 }
 
 /**

@@ -95,6 +95,18 @@ static inline int runtime_global_idle_cores(void)
 	return ACCESS_ONCE(runtime_congestion->idle_num_cores);
 }
 
+/* cores held by best-effort runtimes that this one may take (lcfirst) */
+static inline int runtime_be_cores(void)
+{
+	return ACCESS_ONCE(runtime_congestion->be_num_cores);
+}
+
+/* ask the iokernel for @n extra cores while receiving proclets; 0 ends it */
+static inline void runtime_set_rx_cores(int n)
+{
+	ACCESS_ONCE(resource_pressure_info->rx_num_cores) = n;
+}
+
 static inline int runtime_to_release_mem_mbs(void)
 {
 	return ACCESS_ONCE(resource_pressure_info->to_release_mem_mbs);

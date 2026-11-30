@@ -27,6 +27,7 @@ struct iokernel_cfg {
 	bool	noht; /* disable hyperthreads */
 	bool	nobw; /* disable bandwidth controller */
 	bool	psextra; /* run pressure handlers on extra cores, see ias_ps.c */
+	bool	lcfirst; /* LC tasks take BE cores before migrating, see ias_ps.c */
 	uint64_t ps_thresh_us; /* congestion before CPU pressure is set */
 	uint64_t ps_hold_us; /* CPU pressure kept this long after congestion */
 	bool    nops; /* disable resource pressure controller */

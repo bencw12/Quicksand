@@ -5,7 +5,7 @@
  */
 
 /* the maximum number of processes */
-#define IAS_NPROC			32
+#define IAS_NPROC			256
 /* the memory bandwidth limit */
 #define IAS_BW_LIMIT			25000.0
 /* the interval that each subcontroller polls */

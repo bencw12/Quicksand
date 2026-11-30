@@ -310,6 +310,9 @@ int ioqueues_register_iokernel(void)
 	memset(&addr, 0x0, sizeof(struct sockaddr_un));
 	addr.sun_family = AF_UNIX;
 	strncpy(addr.sun_path, CONTROL_SOCK_PATH, sizeof(addr.sun_path) - 1);
+	if (caladan_instance())
+		snprintf(addr.sun_path + 1, sizeof(addr.sun_path) - 1, "iok%d",
+			 caladan_instance());
 
 	iok.fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (iok.fd == -1) {

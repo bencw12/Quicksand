@@ -136,7 +136,7 @@ void dataplane_loop(void)
 
 static void print_usage(void)
 {
-	printf("usage: POLICY [noht/core_list/nobw/psextra/mutualpair]"
+	printf("usage: POLICY [noht/core_list/nobw/psextra/lcfirst/mutualpair]"
 	       " [psthresh US] [pshold US] [memcg CGROUP_DIR] [psmemlow MB]\n");
 	printf("\tsimple: a simplified scheduler policy intended for testing\n");
 	printf("\tias: the Caladan scheduler policy (manages CPU interference)\n");
@@ -225,6 +225,8 @@ int main(int argc, char *argv[])
 			cfg.noht = true;
 		} else if (!strcmp(argv[i], "nobw")) {
 			cfg.nobw = true;
+		} else if (!strcmp(argv[i], "lcfirst")) {
+			cfg.lcfirst = true;
 		} else if (!strcmp(argv[i], "psextra")) {
 			cfg.psextra = true;
 		} else if (!strcmp(argv[i], "psthresh") && i + 1 < argc) {

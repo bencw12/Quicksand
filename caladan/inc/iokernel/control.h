@@ -56,6 +56,8 @@ struct congestion_info {
 	uint64_t		delay_us;
 	uint32_t                free_mem_mbs;
 	uint8_t                 idle_num_cores;
+	/* lcfirst: cores BE tasks hold that this (LC) runtime may take */
+	uint8_t                 be_num_cores;
 };
 
 enum {
@@ -70,6 +72,8 @@ struct resource_pressure_info {
 	uint64_t                last_us;
 	uint32_t                to_release_mem_mbs;
 	bool                    cpu_pressure;
+	/* lcfirst: cores the runtime wants while receiving proclets */
+	uint8_t                 rx_num_cores;
 };
 
 enum {
