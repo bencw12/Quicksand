@@ -12,24 +12,10 @@
 #include <base/mem.h>
 #include <base/stddef.h>
 
-#include <stdlib.h>
-
-/*
- * CALADAN_INSTANCE=n (default 0) selects one of several iokernels sharing a
- * machine, each with its own cores (two "machines" on one host). Set it for
- * the iokernel and for every runtime that belongs to it.
- */
-static inline int caladan_instance(void)
-{
-	const char *s = getenv("CALADAN_INSTANCE");
-
-	return s ? atoi(s) : 0;
-}
-
-#define INGRESS_MBUF_SHM_KEY (0x696d736b + caladan_instance()) /* "imsk" */
+#define INGRESS_MBUF_SHM_KEY 0x696d736b /* "imsk" */
 #define INGRESS_MBUF_SHM_SIZE 0x20000000
 
-#define IOKERNEL_INFO_KEY (0x696e666f + (caladan_instance() << 8)) /* "info" */
+#define IOKERNEL_INFO_KEY 0x696e666f /* "info" */
 #define IOKERNEL_INFO_SIZE PGSIZE_4KB
 
 /*
