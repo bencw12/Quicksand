@@ -376,11 +376,14 @@ unsigned int ias_num_be_cores(struct ias_data *sd)
 
 /*
  * lcfirst: run one more kthread of @sd on an idle core or a BE-held one,
- * never on a core another LC task holds. Returns 0 if successful.
+ * never on a core another LC task holds. Returns 0 if successful, and then
+ * sets @corep to the core and @be_pid to the BE task it was taken from (-1 if
+ * the core was idle).
  */
-int ias_add_be_kthread(struct ias_data *sd)
+int ias_add_be_kthread(struct ias_data *sd, unsigned int *corep, int *be_pid)
 {
 	unsigned int core, tmp, best = NCPU;
+	int ret;
 
 	if (sd->threads_active >= sd->threads_limit)
 		return -ENOENT;
@@ -394,7 +397,12 @@ int ias_add_be_kthread(struct ias_data *sd)
 		if (!cores[core]->is_lc && best == NCPU)
 			best = core;
 	}
-	return best == NCPU ? -ENOENT : ias_run_kthread_on_core(sd, best);
+	if (best == NCPU)
+		return -ENOENT;
+	*corep = best;
+	*be_pid = cores[best] ? cores[best]->p->pid : -1;
+	ret = ias_run_kthread_on_core(sd, best);
+	return ret;
 }
 
 /**

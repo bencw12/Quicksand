@@ -321,15 +321,37 @@ static bool ias_ps_can_absorb(struct ias_data *sd)
 static void ias_ps_poll_rx(struct ias_data *sd)
 {
 	unsigned int n = ACCESS_ONCE(sd->p->resource_pressure_info->rx_num_cores);
+	unsigned int core;
+	int be_pid;
 
 	if (!n || !sd->is_lc) {
+		/* Once per receive: what it got. */
+		if (sd->rx_base >= 0)
+			log_info("ps: rx done: pid %d added %u kthreads, %u failed tries, active %u (was %d), wall_us %lu",
+				 sd->p->pid, sd->rx_added, sd->rx_failed,
+				 sd->threads_active, sd->rx_base, ps_wall_us());
 		sd->rx_base = -1;
 		return;
 	}
-	if (sd->rx_base < 0)
+	if (sd->rx_base < 0) {
 		sd->rx_base = sd->threads_active;
-	if (sd->threads_active < sd->rx_base + (int)n)
-		ias_add_be_kthread(sd);
+		sd->rx_added = sd->rx_failed = 0;
+	}
+	if (sd->threads_active >= sd->rx_base + (int)n)
+		return;
+	if (ias_add_be_kthread(sd, &core, &be_pid)) {
+		sd->rx_failed++;
+		return;
+	}
+	sd->rx_added++;
+	if (be_pid < 0)
+		log_info("ps: rx kthread added: pid %d core %u was idle, active %u (base %d, want +%u), wall_us %lu",
+			 sd->p->pid, core, sd->threads_active, sd->rx_base, n,
+			 ps_wall_us());
+	else
+		log_info("ps: rx kthread added: pid %d core %u taken from BE pid %d, active %u (base %d, want +%u), wall_us %lu",
+			 sd->p->pid, core, be_pid, sd->threads_active,
+			 sd->rx_base, n, ps_wall_us());
 }
 
 void ias_ps_poll(void)
